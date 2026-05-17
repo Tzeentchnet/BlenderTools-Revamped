@@ -11,11 +11,11 @@ source rig are being copied over into a new action on that rig.
 
 So let's take a look at this current action on this "Source" rig called `run`.
 
-![1](./images/animation/1.jpg)
+![1](../../images/ue2rigify/usage/animation/1.jpg)
 
 When I hit `Convert`. It converts that action over to the Rigify rig.
 
-![2](./images/animation/2.jpg)
+![2](../../images/ue2rigify/usage/animation/2.jpg)
 
 !!! note
 
@@ -26,7 +26,7 @@ When I hit `Convert`. It converts that action over to the Rigify rig.
 
 Then I would click `Bake`, and confirm.
 
-![3](./images/animation/3.jpg)
+![3](../../images/ue2rigify/usage/animation/3.jpg)
 
 Now we're back to our "Source" rig. Now our "Source" rig has the new animation on our original bones. Now the
 modified rig can be exported to a file!

@@ -27,37 +27,37 @@ However there is a solution built into Rigify that can update the metarig when y
 
     `C:\Program Files\Blender Foundation\Blender 3.6\3.6\scripts\addons\rigify\metarigs`
 
-    ![1](./images/1.png)
+    ![1](../../images/ue2rigify/trouble-shooting/1.png)
 
 - Rename metarig.py to something recognizable i.e.
 `demometarig.py`
 
 - Open Blender 3.6 and add your metarig to the scene
 
-    ![2](./images/2.png)
+    ![2](../../images/ue2rigify/trouble-shooting/2.png)
 
 - Create a new save, close Blender 3.6, and open the new save in Blender 4+
 
 - Select the rig and open the Armature data tab. You should see Rigify tell you it needs to update to Collections. Click `Upgrade Metarig`
 
-    ![3](./images/3.png)
+    ![3](../../images/ue2rigify/trouble-shooting/3.png)
 
 - Switch to Edit Mode with the armature still selected. A Rigify menu should appear at the top. Click `Rigify > Encode Metarig`
 
-    ![4](./images/4.png)
+    ![4](../../images/ue2rigify/trouble-shooting/4.png)
 
 - Switch your Viewport to Text Editor and open the new metarig.py
 
-    ![5](./images/5.png)
+    ![5](../../images/ue2rigify/trouble-shooting/5.png)
 
-    ![6](./images/6.png)
+    ![6](../../images/ue2rigify/trouble-shooting/6.png)
 
 - Save the file to Desktop keeping the name as `metarig.py` and replace the metarig file in your template zip with the new one.
 
-    ![7](./images/7.png)
+    ![7](../../images/ue2rigify/trouble-shooting/7.png)
 
 - Before attempting to import your template again, **you must delete the previous attempt from UE2Rigify's templates folder.** Default location can be found above.
 
 - Restart Blender 4+ and import your template. It should now work as intended!
 
-    ![8](./images/8.png)
+    ![8](../../images/ue2rigify/trouble-shooting/8.png)

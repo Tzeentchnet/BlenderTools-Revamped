@@ -8,7 +8,7 @@ and import settings, or just help speed up a workflow by minimizing clicks.
 A template can be saved within the Settings Dialog. Take the following example of saving your settings
 that have been configured to support LODs.
 
-![1](./images/templates/1.gif)
+![1](../../images/send2ue/customize/templates/1.gif)
 
 
 Once your properties are set to your liking you can click `Save` then choose a location
@@ -19,7 +19,7 @@ later.
 A template can be loaded within the Settings Dialog. Continuing with the example above, we can load in the settings
 template that has been configured to for LODs. Click `Load` then choose the location of the template file on disk.
 
-![2](./images/templates/2.gif)
+![2](../../images/send2ue/customize/templates/2.gif)
 
 !!! note
 

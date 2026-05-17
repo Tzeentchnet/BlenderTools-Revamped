@@ -1,62 +1,47 @@
-# Help Develop
-When contributing to this repository, please first discuss the change you wish to make via issue,
-with the owners of this repository, before making a change. Each pull request must first be an issue.
+# Development
 
-## Pull Request Process
-1. Fork the repository.
-1. Create a branch in your fork that matches the name of the issue you're working on.
-1. Add the new feature or fix.
-1. Run the unit tests and ensure that none fail.
-1. Submit a pull request from your forked branch back to the `dev` branch of the repository.
-1. Include the updated documentation in the pull request.
-1. The pull request will be reviewed, then merged into `dev` if all tests pass, the changes will be pushed to the `master` branch and a new versioned build will be made.
+These notes are for maintainers working directly in this fork. They are not a public contribution workflow.
 
-!!! note
-  
-    Any new features require an accompanying unit test for it to be approved.
+!!! note "Current targets"
 
+    This fork is validating Blender 5.x and Unreal Engine 5.7. Use Blender 5.0 and Unreal 5.7 for the default local launch and test flows unless you are explicitly checking a bridge version. The add-on `bl_info["blender"]` metadata still reports Blender 3.6 until the Blender 5 validation work in the [upgrade plan](../architecture/ue57-blender5-upgrade-plan.md) is complete.
 
 ## Getting Setup
-Fork the `BlenderTools` repository.
 
-![1](./images/development/1.jpg)
+Clone this repository and create a Python environment for the tooling:
 
-Create a branch in your fork with the name of the task/issue you are working on.
-
-![2](./images/development/2.jpg)
-
-Clone your fork and checkout that branch:
 ```shell
-git clone https://github.com/<your-username>/BlenderTools.git
+git clone <this-repository-url>
 cd BlenderTools
-git checkout some-task-branch
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 ## VSCode
-The repo contains the tasks, launch actions, and settings for developing with vscode. To get setup do the following:
+The repo contains the tasks, launch actions, and settings for developing with VSCode. To get setup do the following:
 
 ### Setup
-1. Install the VSCode profile under `scripts/resources/profiles/dev.code-profile`. You can do this by typing `> Profile Import Profile` in the command pallette. This will give you all the vscode extensions you will need.
+1. Install the VSCode profile under `scripts/resources/profiles/dev.code-profile`. You can do this by typing `> Profile Import Profile` in the command palette. This will give you the VSCode extensions used by this workspace.
 1. Close and re-open VSCode
-1. Type `> Python: Create Environment`, hit enter and chose `Venv` and choose your Python 3.11 installation, then check the box to install the `requirements.txt`
+1. Type `> Python: Create Environment`, hit enter and choose `Venv`, then check the box to install `requirements.txt`.
 1. Close and re-open your integrated terminal in vscode and ensure that you now have a `(.venv)` prefixing your shell. If you do, you are all setup and ready to go!
 
 ### Build Tasks
-The VSCode project has build tasks for launch your apps. It is highly recommended that you launch blender and unreal through these, since they will ensure you have the dev dependencies in your python environment for reloading code and debugging. To do this move your cursor over the integrate terminal and press the hot keys `CTRL+SHIFT+B`. 
+The VSCode project has build tasks for launching your apps. It is highly recommended that you launch Blender and Unreal through these, since they will ensure you have the dev dependencies in your python environment for reloading code and debugging. To do this move your cursor over the integrated terminal and press the hot keys `CTRL+SHIFT+B`. When prompted during upgrade validation, choose Blender 5.0 and Unreal 5.7.
 
-![2.1](./images/development/2.1.gif)
+![VSCode build task picker](../images/contributing/development/2.1.gif)
 
 !!! note
     If you choose yes to debug, the app will hang until you attach to it via debugpy in VSCode. (See Launch Actions)
 
 !!! note
     The launch scripts look for the unreal and blender executables in their default locations. You can override the exe paths by setting
-    the `UNREAL_EXE_PATH`and `BLENDER_EXE_PATH` variables in a `.env` file in the repo root.
+    the `UNREAL_EXE_PATH` and `BLENDER_EXE_PATH` variables in a `.env` file in the repo root.
 
 ### Launch Actions
 Several launch actions have been created for debugging. Use the `Python Debugger: Attach Blender` or `Python Debugger: Attach Unreal` to attach to the apps after they have been launched from the build tasks and have logged that they are waiting for the debugger to attach. There are also a few other debug configurations for the test cases as well.
 
-![2.2](./images/development/2.2.png)
+![VSCode debugger attach actions](../images/contributing/development/2.2.png)
 
 ## Reloading your changes
 While developing, you will want to be able to rapidly test your new changes. You can do this by running this script in
@@ -64,7 +49,7 @@ the Blender Script Editor.
 
 !!! note
   
-    If your didn't launch from VSCode, You need to change `<your-repo-location>` to match the absolute path to the scripts folder in your local project. Running this script reloads the addon code.
+    If you did not launch from VSCode, change `<your-repo-location>` to match the absolute path to the scripts folder in your local project. Running this script reloads the addon code.
 
 
 ```python
@@ -79,20 +64,4 @@ In most cases you can get away with running `dev_helpers.reload_addon_source_cod
 
 ## Code Structure
 
-This is how the addon code is structured. You will see this primary file and folder structure in each of the addons.
-
-
-```txt
-.
-├── ...
-├── send2ue             # The root folder for the plugin
-│   ├── core            # This folder contains all the core logic of the tool.
-│   ├── dependencies    # This folder contains dependencies that have been added into the tool.
-│   ├── resources       # This folder contains templates, settings, and extensions.
-│   ├── ui              # This folder contains all UI classes for the tool.
-│   ├── __init__.py     # This contains the plugin and initialization and uninitialization calls for all operators, properties and events.
-│   ├── constants.py    # This file holds hard coded values that the tool utilizes.
-│   ├── properties.py   # This file contains the property data definition for the tool. All tool properties should live in here.
-│   └── operators.py    # This file contains all operator class definitions. This serves as the entry point to all logic that lives in the core module.
-└── ...
-```
+The architecture notes now own the plugin code overview. Start with [Code Organization](../architecture/code-organization.md), then read [Send to Unreal Pipeline](../architecture/send2ue-pipeline.md) or [UE to Rigify Pipeline](../architecture/ue2rigify-pipeline.md) for workflow-specific internals.

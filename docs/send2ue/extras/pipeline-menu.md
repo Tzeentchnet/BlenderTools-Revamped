@@ -10,7 +10,7 @@ of operations run on the imported asset depends on what source application you s
 application is the application the original file was generated in. Currently, the supported source applications are
 Unreal Engine 4 and Unreal Engine 5.
 
-![1](./images/pipeline-menu/1.png)
+![1](../../images/send2ue/extras/pipeline-menu/1.png)
 
 After the selected FBX file is imported the imported action location f-curves are scaled up to a match the scene scale
 factor with a scale of 1, the objects are applied with a scale factor of 1. The scaled keyframes on the root object
@@ -31,7 +31,7 @@ used for the operation can be defined in the `Settings Dialog`.
 This operator invokes a dialog that gives you access to the underlying scene data that the Send to Unreal operator uses.
 The sending to unreal, saving templates, and loading templates can all be done in this interface.
 
-![2](./images/pipeline-menu/2.png)
+![2](../../images/send2ue/extras/pipeline-menu/2.png)
 
 
 ## Utilities

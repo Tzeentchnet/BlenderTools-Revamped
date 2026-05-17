@@ -10,6 +10,14 @@ on:
         - 'ue2rigify'
         - 'send2ue'
         - 'send2ue,ue2rigify'
+      package_formats:
+        type: choice
+        description: Package formats to build
+        default: 'legacy,extension'
+        options:
+        - 'legacy'
+        - 'extension'
+        - 'legacy,extension'
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -31,5 +39,6 @@ jobs:
           export REPO=${{ github.repository }}
           export GITHUB_TOKEN=${{ secrets.GH_PAT }}
           export BLENDER_ADDONS=${{ github.event.inputs.addons }}
+          export BLENDER_PACKAGE_FORMATS=${{ github.event.inputs.package_formats }}
           
           python3 scripts/create_release.py

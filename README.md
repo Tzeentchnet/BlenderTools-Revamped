@@ -1,56 +1,136 @@
-<p align="center">
-  <img width="300" src="https://github.com/poly-hammer/BlenderTools/blob/main/docs/images/1.png?raw=true" alt="icon"/>
-</p>
-<h1 align="center">Blender Tools</h1>
-<br></br>
+# Blender Tools
 
-[![Docs](https://github.com/poly-hammer/BlenderTools/actions/workflows/docs.yml/badge.svg)](https://github.com/poly-hammer/BlenderTools/actions/workflows/docs.yml)
-[![Tests](https://github.com/poly-hammer/BlenderTools/actions/workflows/tests.yml/badge.svg)](https://github.com/poly-hammer/BlenderTools/actions/workflows/tests.yml)
+Blender Tools is a collection of Blender add-ons for game-development workflows between Blender and Unreal Engine.
 
-A repository of blender addons that improve the game development workflow between Blender and Unreal Engine.
+This fork is focused on modernizing the tools for Blender 5.x and Unreal Engine 5.7 while keeping the existing workflows usable during the transition. It is derived from Epic Games' original [BlenderTools](https://github.com/EpicGamesExt/BlenderTools) repository and includes work carried forward by Poly Hammer, JoshQuake, and community contributors. This fork is independently maintained and is not affiliated with Epic Games.
 
-### NOTE: This is a fork of the original [repository by Epic](https://github.com/EpicGamesExt/BlenderTools). 
-This is now maintained by [@JoshQuake](https://github.com/JoshQuake) and volunteers from the community and is not affiliated with Epic Games. 
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/E1E3VWL1V)
+The current upgrade status is tracked in [docs/architecture/ue57-blender5-upgrade-plan.md](docs/architecture/ue57-blender5-upgrade-plan.md).
 
+## Project Status
 
-## Send to Unreal
+This branch is an active compatibility upgrade, not a final support declaration. Blender 5.x and Unreal Engine 5.7 are the primary targets, but release claims should follow the validation work recorded in the upgrade plan.
 
-![4](docs/images/send2ue/4.gif)
+| Area | Status |
+| --- | --- |
+| Blender | Blender 5.x compatibility work is in progress. |
+| Unreal Engine | Unreal Engine 5.7 is the target integration version. |
+| Send to Unreal | Static mesh and shape-key FBX smoke coverage has started under Blender 5.1. |
+| UE to Rigify | Blender 5 validation is still pending. |
+| Releases | Use validated legacy or Blender extension zip packages from this repository's Releases page when available. |
 
-A one-click solution for sending assets from Blender to Unreal Engine.
+## Goals
 
-* [Read Docs](https://poly-hammer.github.io/BlenderTools/send2ue/)
-* [Download Addon](https://github.com/poly-hammer/BlenderTools/releases?q=Send+to+Unreal&expanded=true)
+1. Keep Blender Tools current with the latest practical Blender and Unreal Engine releases.
+2. Improve reliability and performance for repeated export, import, retargeting, and validation workflows.
+3. Reduce long-term dependence on FBX as the primary interchange path. Current workflows still use FBX where required, but this fork should evaluate newer Unreal Interchange, USD, Alembic, or other appropriate formats as the tools mature.
+4. Keep fork-specific compatibility work easy to review against upstream history.
 
+## Add-ons
 
-## UE to Rigify
+### Send to Unreal
 
-![2](./docs/images/ue2rigify/2.png)
+![Send to Unreal preview](docs/images/send2ue/4.gif)
 
-A node based retargeting system for Blender's
-[Rigify](https://docs.blender.org/manual/en/latest/addons/rigging/rigify/index.html) addon. Quickly retarget and author
-new animation on unreal marketplace assets and more!
+Send to Unreal sends Blender assets to an open Unreal Editor instance and can infer asset type from the contents of an `Export` collection.
 
-* [Read Docs](https://poly-hammer.github.io/BlenderTools/ue2rigify/)
-* [Download Addon](https://github.com/poly-hammer/BlenderTools/releases?q=UE+to+Rigify&expanded=true)
+Supported workflow areas include:
 
+- Static meshes
+- Skeletal meshes
+- Animation sequences
+- Grooms
+- LODs, collisions, sockets, and settings templates
 
-## Help Contribute
-Contributions are encouraged! Find out how you can contribute to this repo in one of the following ways:
+Read the [Send to Unreal docs](docs/send2ue/index.md).
 
-* [Help Develop](https://poly-hammer.github.io/BlenderTools/contributing/development/)
-* [Help Document](https://poly-hammer.github.io/BlenderTools/contributing/documentation/)
-* [Help Test](https://poly-hammer.github.io/BlenderTools/contributing/testing/)
+### UE to Rigify
 
+![UE to Rigify preview](docs/images/ue2rigify/2.png)
 
-## Get Notified on a New Release
-Never miss a new addon release! Do this:
-1. At the top right of this page select `Watch`
-1. Select `Custom` from the dropdown.
-1. Check `Releases`
-1. Click `Apply`.
+UE to Rigify is a node-based retargeting system for Blender's [Rigify](https://docs.blender.org/manual/en/latest/addons/rigging/rigify/index.html) add-on. It helps drive source rigs with Rigify controls and author animation on Unreal marketplace assets and other character rigs.
 
-You will now get an email notification everytime there is a new version of an addon released.
+Read the [UE to Rigify docs](docs/ue2rigify/index.md).
+
+## Requirements
+
+| Requirement | Notes |
+| --- | --- |
+| Blender | Blender 5.x is the active upgrade target. Existing metadata may still reflect older supported versions until validation is complete. |
+| Unreal Engine | Unreal Engine 5.7 is the active integration target. |
+| Rigify | Required for UE to Rigify. Enable Blender's bundled Rigify add-on before using UE to Rigify. |
+| Unreal Python | Required for Send to Unreal. Enable Python Editor Script Plugin and remote execution in the Unreal project. |
+| Docker | Optional. Only needed for Docker-backed integration tests. |
+
+## Installation
+
+### Install a Packaged Add-on
+
+1. Download the latest validated add-on zip from this repository's Releases page.
+   - Modern Blender extension packages are named like `send2ue_extension_<version>.zip` and `ue2rigify_extension_<version>.zip`.
+   - Legacy add-on packages are named like `send2ue_<version>.zip` and `ue2rigify_<version>.zip`.
+2. Open Blender.
+3. Go to `Edit > Preferences > Add-ons`.
+4. Click `Install` and select the downloaded zip file.
+5. Search for `Send to Unreal` or `UE to Rigify` and enable the add-on.
+6. For UE to Rigify, also enable Blender's built-in `Rigify` add-on.
+
+### Configure Unreal for Send to Unreal
+
+In the Unreal project you want to send assets to:
+
+1. Open `Edit > Plugins`.
+2. Enable `Python Editor Script Plugin`.
+3. Ensure `Editor Scripting Utilities` is enabled.
+4. For groom workflows, enable `Alembic Groom Importer` and `Groom`.
+5. Restart Unreal if prompted.
+6. Open `Edit > Project Settings`, search for `python`, and enable remote execution.
+7. Use `127.0.0.1` as the multicast bind address on Windows, or `0.0.0.0` on macOS/Linux.
+
+For Unreal Engine 5.5 and newer, the current FBX path expects the legacy FBX importer. Add this to the project's `DefaultEngine.ini` if needed:
+
+```ini
+[ConsoleVariables]
+Interchange.FeatureFlags.Import.FBX=False
+```
+
+## Development Setup
+
+```shell
+git clone <this-repository-url>
+cd BlenderTools
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+For Docker-backed integration tests, install the optional container requirements:
+
+```shell
+.venv\Scripts\python.exe -m pip install -r requirements-container.txt
+```
+
+Useful validation commands:
+
+```shell
+.venv\Scripts\python.exe -m mkdocs build --strict
+.venv\Scripts\python.exe -m unittest tests/test_addon_manifests.py
+.venv\Scripts\python.exe -m unittest tests/test_send2ue_utilities.py
+```
+
+## Documentation
+
+- [Getting Started](docs/getting-started.md)
+- [Send to Unreal](docs/send2ue/index.md)
+- [UE to Rigify](docs/ue2rigify/index.md)
+- [Architecture](docs/architecture/index.md)
+- [Maintainer testing notes](docs/contributing/testing.md)
+- [UE 5.7 and Blender 5 upgrade plan](docs/architecture/ue57-blender5-upgrade-plan.md)
+
+## Attribution
+
+Blender Tools originated in Epic Games' BlenderTools project. This fork preserves that lineage and includes maintenance work from Poly Hammer, JoshQuake, and community contributors while continuing independently for the current Blender and Unreal compatibility effort.
+
+## License
+
+This project is distributed under the [MIT License](LICENSE.md).
 
 

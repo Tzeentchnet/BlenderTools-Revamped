@@ -7,11 +7,11 @@
 Now that we understand what templates are, let's talk about how they're created. Templates are created in UE to Rigify
 using five different modes:
 
-![1](./images/modes/1.jpg)
+![1](../../images/ue2rigify/concepts/modes/1.jpg)
 
 These modes become available as soon as you select a "Source" rig.
 
-![2](./images/modes/2.jpg)
+![2](../../images/ue2rigify/concepts/modes/2.jpg)
 
 
 !!! note

@@ -19,7 +19,7 @@ the properties, or open the Send to Unreal Settings Dialog and hover on a proper
 the desired property.
 
 
-![1](./images/python/1.png)
+![1](../../images/send2ue/customize/python/1.png)
 
 ## Operators
 Operators are just callable methods that have been registered in a submodule of the Blender API. The listed

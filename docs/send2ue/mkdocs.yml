@@ -28,7 +28,6 @@ nav:
   - Extras:
     - Pipeline Menu: "./extras/pipeline-menu.md"
     - Addon Preferences: "./extras/addon-preferences.md"
-    - Community Extensions: "./extras/community-extensions.md"
   - Trouble Shooting:
-    - Community Extensions: "./trouble-shooting/faq.md"
+    - FAQ: "./trouble-shooting/faq.md"
     - Errors: "./trouble-shooting/errors.md"

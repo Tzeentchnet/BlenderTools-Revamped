@@ -5,10 +5,10 @@ layout: default
 # UE to Rigify Panel
 This section defines all the properties and operators depicted below in the ‘UE to Rigify’ panel in the 3D viewport.
 
-![1](./images/3d-view-panel/1.jpg)
-![2](./images/3d-view-panel/2.jpg)
-![3](./images/3d-view-panel/3.jpg)
-![4](./images/3d-view-panel/4.png)
+![1](../../images/ue2rigify/user-interface/3d-view-panel/1.jpg)
+![2](../../images/ue2rigify/user-interface/3d-view-panel/2.jpg)
+![3](../../images/ue2rigify/user-interface/3d-view-panel/3.jpg)
+![4](../../images/ue2rigify/user-interface/3d-view-panel/4.png)
 
 ### Source
 

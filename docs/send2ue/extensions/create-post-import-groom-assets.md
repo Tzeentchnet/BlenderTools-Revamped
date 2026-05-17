@@ -2,7 +2,7 @@
 The _Create Post Import Assets For Groom_ extension provides a convenient way to create additional unreal assets related to the
 imported groom asset.
 
-![0](./images/create-post-import-groom-assets/0.png)
+![0](../../images/send2ue/extensions/create-post-import-groom-assets/0.png)
 
 ## Properties
 ### Groom Binding Asset
@@ -29,7 +29,7 @@ blueprint asset uses the name of the skeletal mesh asset with a postfix `_BP`.
     There are multiple hair systems surfaced on the mesh object `SK_Mannequin`, which results in a groom
     component created for each groom asset imported.
 
-![2](./images/create-post-import-groom-assets/2.png){: style="width:400px"}
+![2](../../images/send2ue/extensions/create-post-import-groom-assets/2.png){: style="max-width: 400px"}
 
 !!! note
 

@@ -364,11 +364,11 @@ def get_scene_property_class():
         ) # type: ignore
         lod_regex: bpy.props.StringProperty(
             name="LOD Regex",
-            default=r"(?i)(_LOD\d).*",
+            default=r"(?i:(_LOD\d).*)",
             description=(
                 "Set a regular expression to determine an asset's lod identifier. The remaining unmatched string will "
                 "be used as the asset name. The first matched group's last character should be the LOD index."
-                "Global modifier flags will NOT work in 4.0+. For example: (?i)"
+                "Use scoped modifier flags, such as (?i:...), for case-insensitive matching."
             )
         ) # type: ignore
         unreal_skeletal_mesh_lod_settings_path: bpy.props.StringProperty(

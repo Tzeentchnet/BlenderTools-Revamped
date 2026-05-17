@@ -10,26 +10,26 @@ Sends the intermediate files to a temporary location on disk and then imports th
 the Unreal Project. This doesn't require any extra configuration, but might not be ideal if your intermediate files
 need to be under source control.
 
-![](./images/paths/1.png){style: "width: 500;"}
+![](../../images/send2ue/settings/paths/1.png){: style="max-width: 500px"}
 
 ### Send to Disk
 Sends the intermediate files to a specified location on disk and does not import them.
 
-![](./images/paths/2.png){style: "width: 500;"}
+![](../../images/send2ue/settings/paths/2.png){: style="max-width: 500px"}
 
 ### Send to Disk then Project
 Sends the intermediate files to a specified location on disk and then imports them into
 the Unreal Project. This requires extra paths to be configured, but is ideal if your intermediate files
 need to be under source control.
 
-![](./images/paths/3.png){style: "width: 500;"}
+![](../../images/send2ue/settings/paths/3.png){: style="max-width: 500px"}
 
 
 ## Relative Paths
 When specifying a location on disk with either the `Send to Disk` or `Send to Disk then Project`, relative paths
 can be used if the blender file is saved.  The paths are relative to the currently open blender file.
 
-![](./images/paths/4.png){style: "width: 500;"}
+![](../../images/send2ue/settings/paths/4.png){: style="max-width: 500px"}
 
 !!! note
 

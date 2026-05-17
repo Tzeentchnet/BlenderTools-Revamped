@@ -4,7 +4,7 @@ import os
 import sys
 import logging
 DEBUGGING_ON = os.environ.get('DEBUGGING_ON', 'no').lower() == 'yes'
-DOCKER_ENVIRONMENT = os.environ.get('DOCKER_ENVIRONMENT', 'no').lower() == 'yes'
+DOCKER_ENVIRONMENT = os.environ.get('DOCKER_ENVIRONMENT', 'no').lower() in {'1', 'true', 'yes'}
 if DOCKER_ENVIRONMENT:
     os.environ['TEST_ENVIRONMENT'] = '1'
 
@@ -15,8 +15,12 @@ from utils.container_test_manager import ContainerTestManager
 
 BLENDER_ADDONS = os.environ.get('BLENDER_ADDONS', 'send2ue,ue2rigify')
 
-BLENDER_VERSION = os.environ.get('BLENDER_VERSION', '4.1')
-UNREAL_VERSION = os.environ.get('UNREAL_VERSION', '5.4')
+BLENDER_VERSION = os.environ.get('BLENDER_VERSION', '5.0')
+UNREAL_VERSION = os.environ.get('UNREAL_VERSION', '5.7')
+BLENDER_IMAGE_REPOSITORY = os.environ.get('BLENDER_IMAGE_REPOSITORY', 'ghcr.io/poly-hammer')
+BLENDER_IMAGE_TAG = os.environ.get('BLENDER_IMAGE_TAG', f'blender-linux:{BLENDER_VERSION}')
+UNREAL_IMAGE_REPOSITORY = os.environ.get('UNREAL_IMAGE_REPOSITORY', 'ghcr.io/poly-hammer')
+UNREAL_IMAGE_TAG = os.environ.get('UNREAL_IMAGE_TAG', f'unreal-linux:{UNREAL_VERSION}')
 
 # switch ports depending on whether in test environment or not
 BLENDER_PORT = os.environ.get('BLENDER_PORT', '9997')
@@ -52,6 +56,10 @@ if __name__ == '__main__':
         'BLENDER_PORT': BLENDER_PORT,
         'BLENDER_VERSION': BLENDER_VERSION,
         'UNREAL_VERSION': UNREAL_VERSION,
+        'BLENDER_IMAGE_REPOSITORY': BLENDER_IMAGE_REPOSITORY,
+        'BLENDER_IMAGE_TAG': BLENDER_IMAGE_TAG,
+        'UNREAL_IMAGE_REPOSITORY': UNREAL_IMAGE_REPOSITORY,
+        'UNREAL_IMAGE_TAG': UNREAL_IMAGE_TAG,
         'UNREAL_PORT': UNREAL_PORT,
         'HOST_REPO_FOLDER': HOST_REPO_FOLDER,
         'CONTAINER_REPO_FOLDER': CONTAINER_REPO_FOLDER,
@@ -91,8 +99,8 @@ if __name__ == '__main__':
                 'connects_to': 'unreal',
                 'refresh': True,
                 'always_pull': ALWAYS_PULL,
-                'tag': f'blender-linux:{BLENDER_VERSION}',
-                'repository': 'ghcr.io/poly-hammer',
+                'tag': BLENDER_IMAGE_TAG,
+                'repository': BLENDER_IMAGE_REPOSITORY,
                 'user': 'root',
                 'rpc_port': BLENDER_PORT,
                 'debug_port': BLENDER_CONTAINER_DEBUG_PORT,
@@ -119,8 +127,8 @@ if __name__ == '__main__':
                 'debug_port': UNREAL_CONTAINER_DEBUG_PORT,
                 'environment': environment,
                 'volumes': volumes,
-                'tag': f'unreal-linux:{UNREAL_VERSION}',
-                'repository': 'ghcr.io/poly-hammer',
+                'tag': UNREAL_IMAGE_TAG,
+                'repository': UNREAL_IMAGE_REPOSITORY,
                 'user': 'ue4',
                 'command': [
                     '/home/ue4/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd',
@@ -130,7 +138,7 @@ if __name__ == '__main__':
                     '-nopause',
                     '-nullrhi',
                     '-nosplash',
-                    '-noloadstartuppackages'
+                    '-noloadstartuppackages',
                     '-log',
                     '-ExecutePythonScript=/tmp/blender_tools/scripts/resources/unreal/init_unreal.py',
                 ],

@@ -5,14 +5,14 @@ Gives the user more control over the naming of the assets sent to unreal with th
 ### use immediate parent name
 When active, this makes the immediate parent the name of the asset if the immediate parent is a collection or an empty type object. This setting can be used concurrently with import LODs or combine meshes.
 
-![](./images/use-immediate-parent-name/0.png){style: "width: 250;"}
+![](../../images/send2ue/extensions/use-immediate-parent-name/0.png){: style="max-width: 250px"}
 
 In the outliner pictured above, the imported static mesh would be named `Empty_Parent`
 
 !!! note
 A mesh under an armature will take the name of the armature's immediate parent if the immediate parent is an empty type object or a collection.
 
-![](./images/use-immediate-parent-name/1.png){style: "width: 250;"}
+![](../../images/send2ue/extensions/use-immediate-parent-name/1.png){: style="max-width: 250px"}
 
 In the outliner pictured above, the imported skeletal mesh would be named `SK_Collection`
 

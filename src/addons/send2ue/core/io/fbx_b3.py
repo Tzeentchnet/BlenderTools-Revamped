@@ -1,4 +1,5 @@
 import os
+import importlib
 import bpy
 from ..utilities import report_error
 from mathutils import Vector
@@ -20,11 +21,14 @@ def export(**keywords):
     addons = {os.path.basename(os.path.dirname(module.__file__)): module.__file__ for module in addon_utils.modules()}
     addon_folder_path = os.path.dirname(addons.get('io_scene_fbx'))
 
-    # this load the io_scene_fbx module from the blender FBX addon
+    # this loads the io_scene_fbx module from the blender FBX addon
     try:
-        SourceFileLoader('io_scene_fbx', os.path.join(addon_folder_path, '__init__.py')).load_module()
-    except RuntimeError as error:
-        print(error)
+        importlib.import_module('io_scene_fbx')
+    except ModuleNotFoundError:
+        try:
+            SourceFileLoader('io_scene_fbx', os.path.join(addon_folder_path, '__init__.py')).load_module()
+        except RuntimeError as error:
+            print(error)
 
     import io_scene_fbx.export_fbx_bin as export_fbx_bin
     from io_scene_fbx.export_fbx_bin import (

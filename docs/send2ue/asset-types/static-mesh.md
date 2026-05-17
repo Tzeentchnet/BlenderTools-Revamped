@@ -4,11 +4,11 @@ Static meshes are simple. The tool looks in the `Export` set for objects of type
 individual Static Mesh assets to unreal.
 
 
-![1](./images/static-mesh/1.gif)
+![1](../../images/send2ue/asset-types/static-mesh/1.gif)
 
 In this example, you can see the result is two Unreal Static Mesh assets along with their material.
 
-![2](./images/static-mesh/2.gif)
+![2](../../images/send2ue/asset-types/static-mesh/2.gif)
 
 
 ## LODs
@@ -16,7 +16,7 @@ In this example, you can see the result is two Unreal Static Mesh assets along w
 LOD workflows for static meshes are supported. Simply activate the LODs option in the LOD Settings group and Send to
 Unreal will handle exporting and importing each LOD.
 
-![3](./images/static-mesh/3.png)
+![3](../../images/send2ue/asset-types/static-mesh/3.png)
 
 
 !!! note
@@ -31,11 +31,11 @@ Unreal will handle exporting and importing each LOD.
 Also notice that the LOD build settings can be set under the
 `Import > Editor Settings > Static Mesh LOD Build Settings` group.
 
-![4](./images/static-mesh/4.png)
+![4](../../images/send2ue/asset-types/static-mesh/4.png)
 
 !!! note
 
-    The Editor Settings corresponds to what is available in the [EditorStaticMeshLibrary](https://docs.unrealengine.com/5.0/en-US/PythonAPI/class/EditorStaticMeshLibrary.html) in the Unreal Python API.
+    The Editor Settings correspond to Unreal static mesh editor settings exposed through the Unreal Python API.
 
 ## Collisions
 
@@ -48,14 +48,14 @@ Simple collision workflows for static meshes are supported by prefixing your col
 | `USP_[RenderMeshName]_##` | A Sphere does not need to have many segments (8 is a good number) at all because it is converted into a true sphere for collision. Like boxes, you should not move the individual vertices around. |
 | `UCX_[RenderMeshName]_##` | A Convex object can be any completely closed convex 3D shape. For example, a box can also be a convex object. |
 
-The underlying mechanism for this is the Unreal FBX importer, so for further information, please refer to the [FBX Guide for static meshes](https://docs.unrealengine.com/5.0/en-US/WorkingWithContent/Importing/FBX/StaticMeshes/).
+The underlying mechanism for this is the Unreal FBX importer, so compare collision behavior against the static mesh FBX import documentation for your Unreal Engine version.
 
 
-![5](./images/static-mesh/5.png)
+![5](../../images/send2ue/asset-types/static-mesh/5.png)
 
 Collisions are imported with the asset that matches the `[RenderMeshName]` after the collision prefix.
 
-![6](./images/static-mesh/6.png)
+![6](../../images/send2ue/asset-types/static-mesh/6.png)
 
 !!! note
 
@@ -65,11 +65,11 @@ Collisions are imported with the asset that matches the `[RenderMeshName]` after
 
 There is a supported workflow for adding sockets to static meshes.
 
-![8](./images/static-mesh/7.png)
+![8](../../images/send2ue/asset-types/static-mesh/7.png)
 
 Any child mesh that has the pre fix `SOCKET_` in its name will be separately imported as a socket of its parent.
 
-![9](./images/static-mesh/8.png)
+![9](../../images/send2ue/asset-types/static-mesh/8.png)
 
 !!! note
 

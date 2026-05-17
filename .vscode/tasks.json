@@ -47,7 +47,7 @@
         {
             "id": "blender-version",
             "type": "pickString",
-            "default": "4.1",
+            "default": "5.0",
             "options": [
               "3.6",
               "4.0",
@@ -73,7 +73,7 @@
         {
             "id": "unreal-version",
             "type": "pickString",
-            "default": "5.4",
+            "default": "5.7",
             "options": [
               "5.3",
               "5.4",

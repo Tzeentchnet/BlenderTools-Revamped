@@ -1,4 +1,5 @@
 import os
+import importlib
 import bpy
 import numpy as np
 from ..utilities import report_error
@@ -21,16 +22,20 @@ def export(**keywords):
     addons = {os.path.basename(os.path.dirname(module.__file__)): module.__file__ for module in addon_utils.modules()}
     addon_folder_path = os.path.dirname(addons.get('io_scene_fbx'))
 
-    # this load the io_scene_fbx module from the blender FBX addon
+    # this loads the io_scene_fbx module from the blender FBX addon
     try:
-        SourceFileLoader('io_scene_fbx', os.path.join(addon_folder_path, '__init__.py')).load_module()
-    except RuntimeError as error:
-        print(error)
+        importlib.import_module('io_scene_fbx')
+    except ModuleNotFoundError:
+        try:
+            SourceFileLoader('io_scene_fbx', os.path.join(addon_folder_path, '__init__.py')).load_module()
+        except RuntimeError as error:
+            print(error)
 
     import io_scene_fbx.export_fbx_bin as export_fbx_bin
     from io_scene_fbx.export_fbx_bin import (
         fbx_data_bindpose_element,
-        AnimationCurveNodeWrapper
+        AnimationCurveNodeWrapper,
+        ObjectWrapper
     )
     from bpy_extras.io_utils import axis_conversion
     from io_scene_fbx.fbx_utils import (
@@ -116,7 +121,7 @@ def export(**keywords):
             # Ignore absolute shape keys for now!
             if not me.shape_keys.use_relative:
                 continue
-            for shape, (channel_key, geom_key, _shape_verts_co, _shape_verts_idx) in shapes.items():
+            for shape, (channel_key, geom_key, _shape_verts_co, *_shape_extra_data, _shape_verts_idx) in shapes.items():
                 acnode = AnimationCurveNodeWrapper(channel_key, 'SHAPE_KEY', force_key, force_sek, (0.0,))
                 # Sooooo happy to have to twist again like a mad snake... Yes, we need to write those curves twice. :/
                 acnode.add_group(me_key, shape.name, shape.name, (shape.name,))

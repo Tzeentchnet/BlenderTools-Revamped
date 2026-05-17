@@ -1,7 +1,7 @@
 # Import
 The following properties dictate what and how assets are imported into unreal.
 
-![2](./images/import/2.png)
+![2](../../images/send2ue/settings/import/2.png)
 #### Meshes
 Whether or not to import meshes from the FBX file.
 
@@ -34,7 +34,7 @@ Whether or not to export the custom LODs
 Set a regular expression to determine an asset's lod identifier. The remaining unmatched string will be used as the
 asset name. The first matched group's last character should be the LOD index.
 
-![1](./images/import/1.png)
+![1](../../images/send2ue/settings/import/1.png)
 
 ### Skeletal Mesh
 #### LOD Settings (Unreal)
@@ -45,15 +45,15 @@ by right-clicking on the LOD settings data asset in Unreal and selecting "Copy R
 
 ## FBX Import Settings
 This section exposes the following editor properties with the Unreal Python API.
-- [FbxSkeletalMeshImportData](https://docs.unrealengine.com/4.27/en-US/PythonAPI/class/FbxSkeletalMeshImportData.html)
-- [FbxStaticMeshImportData](https://docs.unrealengine.com/4.27/en-US/PythonAPI/class/FbxStaticMeshImportData.html)
-- [FbxAnimSequenceImportData](https://docs.unrealengine.com/4.27/en-US/PythonAPI/class/FbxAnimSequenceImportData.html)
-- [FbxTextureImportData](https://docs.unrealengine.com/4.27/en-US/PythonAPI/class/FbxTextureImportData.html)
+- `FbxSkeletalMeshImportData`
+- `FbxStaticMeshImportData`
+- `FbxAnimSequenceImportData`
+- `FbxTextureImportData`
 
 ## Editor Settings
 This section exposes the following editor properties with the Unreal Python API.
 - ### Static Mesh
-    - [MeshBuildSettings](https://docs.unrealengine.com/4.27/en-US/PythonAPI/class/MeshBuildSettings.html)
+    - `MeshBuildSettings`
 
 - ### Skeletal Mesh
-    - [SkeletalMeshBuildSettings](https://docs.unrealengine.com/4.27/en-US/PythonAPI/class/SkeletalMeshBuildSettings.html)
+    - `SkeletalMeshBuildSettings`

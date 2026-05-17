@@ -3,19 +3,19 @@
 !!! warning 
 
     Required UE Plugins. Make sure to have the unreal plugins "Alembic Groom Importer" and "Groom" enabled for the addon to work properly.
-    ![3](./images/groom/3.png)
+    ![3](../../images/send2ue/asset-types/groom/3.png)
 
 
 !!! warning 
 
-    Required UE Project Setting. Make sure to have the setting "Support Compute Skin Cache" turned on in Project Settings > Engine > Rendering > Optimizations for grooms to render properly when bound to a skeletal mesh. ![3](./images/groom/4.png)
+    Required UE Project Setting. Make sure to have the setting "Support Compute Skin Cache" turned on in Project Settings > Engine > Rendering > Optimizations for grooms to render properly when bound to a skeletal mesh. ![3](../../images/send2ue/asset-types/groom/4.png)
 
 
 The tool infers an Unreal groom asset based strictly on the content of your `Export` collection. By default, each
 particle system of type 'Hair' on each mesh in the collection is exported as an individual alembic file, which is
 imported to unreal as a groom asset.
 
-![1](./images/groom/1.png)
+![1](../../images/send2ue/asset-types/groom/1.png)
 
 !!! tip
 
@@ -30,7 +30,7 @@ imported to unreal as a groom asset.
     in Unreal. This is because multiple groom assets can be imported into the same directory in unreal, and any
     asset with duplicate names will get overwritten.
 
-    ![2](./images/groom/2.png){: style="width:200px"}
+    ![2](../../images/send2ue/asset-types/groom/2.png){: style="max-width: 200px"}
 
 
 ## Curves Objects

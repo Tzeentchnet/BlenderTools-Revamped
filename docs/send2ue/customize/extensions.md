@@ -17,7 +17,7 @@ with a minimal amount of code. Within an extension class several things can be d
 * [Properties](#properties)
 * [Draws](#draws)
 
-![1](./images/extensions/1.svg)
+![1](../../images/send2ue/customize/extensions/1.svg)
 
 In this diagram each blue arrow that plugs into a blue block represents how the extension factory takes
 pieces of your extension class and plugs in its logic within the send to unreal operation.
@@ -64,14 +64,13 @@ operation execution.
 !!! note
 
     At minimum, an extension must have the class attribute `name` defined. Everything else is optional. A more
-    advanced extension example is available
-    [here](https://github.com/poly-hammer/BlenderTools/blob/master/tests/test_files/send2ue_extensions/example_extension.py).
+    advanced extension example is available at `tests/test_files/send2ue_extensions/example_extension.py`.
 
 ### Installation
 Save the extension code in a folder. This folder is know as the `Extensions Repo Folder`. You can place as many extensions
 in this folder as needed. In this example, the file is saved to`C:\extension_repo\example.py`.
 
-![2](./images/extensions/2.png)
+![2](../../images/send2ue/customize/extensions/2.png)
 
 Then in the Send to Unreal addon preferences set the `Extensions Repo Folder` to `C:\extension_repo`. Then click the
 `Reload Extensions` button.
@@ -100,11 +99,10 @@ Then in the Send to Unreal addon preferences set the `Extensions Repo Folder` to
 Now when we use Send to Unreal to with the default cube, we can see the `asset_data` dictionary printing in the
 console and that the cube got sent to the `/Game/example_extension/test/` folder in the unreal project.
 
-![3](./images/extensions/3.png)
+![3](../../images/send2ue/customize/extensions/3.png)
 
 This same approach can be applied to many other use cases where you need to extend the Send to Unreal operation.
-For practical examples check out the
-[send2ue/resources](https://github.com/poly-hammer/BlenderTools/tree/master/src/addons/send2ue/resources/extensions) folder.
+For practical examples check out the `src/addons/send2ue/resources/extensions` folder.
 
 ## Tasks
 Tasks contain logic for key points within the runtime of the send to unreal
@@ -299,7 +297,7 @@ Defining draws for your extension is a way to make your extension properties ava
 Using the same example extension above, the `draw_validations` implementation adds this UI into the Send to
 Unreal Settings Dialog.
 
-![4](./images/extensions/4.png)
+![4](../../images/send2ue/customize/extensions/4.png)
 
 #### _draw_validations_
 Can be overridden to draw an interface for the extension under the validations tab.

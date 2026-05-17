@@ -6,9 +6,6 @@ import sys
 import time
 import threading
 import unittest
-import docker
-import docker.errors
-from docker.types import Mount
 import xmlrunner
 import shutil
 import inspect
@@ -31,6 +28,22 @@ from http.client import RemoteDisconnected
 from importlib.machinery import SourceFileLoader
 
 logging.basicConfig(level=logging.DEBUG)
+
+
+def load_docker_sdk():
+    """
+    Loads the optional Docker Python SDK used by container-backed tests.
+    """
+    try:
+        import docker
+        from docker.types import Mount
+    except ModuleNotFoundError as error:
+        raise ModuleNotFoundError(
+            'Container tests require the optional Docker Python SDK. '
+            'Install it with `python -m pip install -r requirements-container.txt` before setting '
+            '`DOCKER_ENVIRONMENT=yes`.'
+        ) from error
+    return docker, Mount
 
 
 class TestSuiteCollector(ast.NodeVisitor):
@@ -100,18 +113,23 @@ class ContainerTestManager:
 
         self.logger = logging.getLogger(f'{self.__class__.__name__}')
         self.setup_logging()
+        self.docker = None
+        self.docker_mount = None
+        self.docker_client = None
+        self.docker_api_client = None
 
         if os.environ.get('TEST_ENVIRONMENT'):
+            docker_module, _mount = self.require_docker_sdk()
             try:
                 if sys.platform == 'linux':
-                    self.docker_client = docker.DockerClient(base_url='unix://var/run/docker.sock')
-                    self.docker_api_client = docker.APIClient(base_url='unix://var/run/docker.sock')
+                    self.docker_client = docker_module.DockerClient(base_url='unix://var/run/docker.sock')
+                    self.docker_api_client = docker_module.APIClient(base_url='unix://var/run/docker.sock')
                 else:
-                    self.docker_client = docker.from_env()
-                    self.docker_api_client = docker.APIClient()
+                    self.docker_client = docker_module.from_env()
+                    self.docker_api_client = docker_module.APIClient()
                     
-            except docker.errors.DockerException:
-                raise docker.errors.DockerException('Can not talk to the docker API. Is docker installed and running?')
+            except docker_module.errors.DockerException:
+                raise docker_module.errors.DockerException('Can not talk to the docker API. Is docker installed and running?')
 
         self.containers = []
         self.start_time = int(time.time())
@@ -119,6 +137,11 @@ class ContainerTestManager:
         self.services_summary = {}
         self.should_continue = True
         self.test_suite = unittest.TestSuite()
+
+    def require_docker_sdk(self):
+        if self.docker is None or self.docker_mount is None:
+            self.docker, self.docker_mount = load_docker_sdk()
+        return self.docker, self.docker_mount
 
     def _get_shared_volumes(self):
         volumes = []
@@ -307,9 +330,10 @@ class ContainerTestManager:
         :return list[str]: A list of package volume mounts.
         """
         package_volumes_mounts = []
+        docker_module, _docker_mount = self.require_docker_sdk()
         # add the additional modules that need to be mounted into the containers python path
         additional_packages = additional_packages + [
-            docker,
+            docker_module,
             xmlrunner,
             websocket,
             requests,
@@ -397,6 +421,7 @@ class ContainerTestManager:
         """
         Runs the containers.
         """
+        docker_module, docker_mount = self.require_docker_sdk()
         self.start_time = int(time.time())
 
         for name, data in self.images.items():
@@ -437,7 +462,7 @@ class ContainerTestManager:
             for volume in self._get_shared_volumes():
                 container_path = self.shared_volumes.get(volume.name)
                 mounts.append(
-                    Mount(
+                    docker_mount(
                         target=container_path, 
                         source=volume.name, 
                         type='volume', 
@@ -457,7 +482,7 @@ class ContainerTestManager:
                         # remove the container if it already exists and isn't running
                         container.remove(force=True)
                         container = None
-            except docker.errors.NotFound:
+            except docker_module.errors.NotFound:
                 pass
 
             if not container:
@@ -483,6 +508,9 @@ class ContainerTestManager:
         """
         Shuts down and removes all containers.
         """
+        if not self.docker_client:
+            return
+
         for container in self.docker_client.containers.list():
             if container.name in self.images.keys():
                 container_name = container.name
@@ -532,6 +560,7 @@ class ContainerTestManager:
         """
         Streams the logs from the given service.
         """
+        docker_module, _docker_mount = self.require_docker_sdk()
         try:
             container = self.docker_client.containers.get(container_name)
             for line in container.logs(
@@ -550,7 +579,7 @@ class ContainerTestManager:
                     if kwargs.get('stderr'):
                         sys.stdout.write(line.decode("utf-8"))
 
-        except docker.errors.NotFound:
+        except docker_module.errors.NotFound:
             self.services_summary.update({container_name: {
                 'error': (
                     f'The "{container_name}" container logs could not be fetched, because a container by that name '

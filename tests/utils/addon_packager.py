@@ -17,6 +17,7 @@ IGNORE_PATTERNS = [
     "__pycache__",
     "*.pyc"
 ]
+MANIFEST_FILE_NAME = "blender_manifest.toml"
 
 
 class AddonPackager:
@@ -38,37 +39,15 @@ class AddonPackager:
         :param str dict_name: The variable name of a dictionary.
         :return dict: The value of the dictionary.
         """
-        dictionary = {}
         tree = ast.parse(python_file.read())
 
         for item in tree.body:
-            if hasattr(item, 'targets'):
-                for target in item.targets:
-                    if target.id == dict_name:
-                        for index, key in enumerate(item.value.keys):
-                            # add string as dictionary value
-                            if hasattr(item.value.values[index], 's'):
-                                dictionary[key.s] = item.value.values[index].s
-
-                            # add number as dictionary value
-                            elif hasattr(item.value.values[index], 'n'):
-                                dictionary[key.s] = item.value.values[index].n
-
-                            # add list as dictionary value
-                            elif hasattr(item.value.values[index], 'elts'):
-                                list_value = []
-                                for element in item.value.values[index].elts:
-                                    # add a number to the list
-                                    if hasattr(element, 'n'):
-                                        list_value.append(element.n)
-
-                                    # add a string to the list
-                                    elif hasattr(element, 's'):
-                                        list_value.append(element.s)
-
-                                dictionary[key.s] = list_value
-                        break
-        return dictionary
+            if not isinstance(item, ast.Assign):
+                continue
+            for target in item.targets:
+                if isinstance(target, ast.Name) and target.id == dict_name:
+                    return ast.literal_eval(item.value)
+        return {}
 
     def get_addon_version_number(self, addon_folder_path):
         """
@@ -77,9 +56,8 @@ class AddonPackager:
         :param str addon_folder_path: The path to the addon folder.
         :return str: The version of the addon.
         """
-        addon_init = open(os.path.join(addon_folder_path, '__init__.py'))
-
-        bl_info = self.get_dict_from_python_file(addon_init, 'bl_info')
+        with open(os.path.join(addon_folder_path, '__init__.py'), encoding='utf-8') as addon_init:
+            bl_info = self.get_dict_from_python_file(addon_init, 'bl_info')
         version_numbers = [str(number) for number in bl_info['version']]
         version_number = '.'.join(version_numbers)
         return version_number
@@ -93,6 +71,20 @@ class AddonPackager:
         # get the versioned addon paths
         version_number = self.get_addon_version_number(self.addon_folder_path)
         addon_zip_file = f'{self.addon_name}_{version_number}.zip'
+        output_folder_path = os.path.join(self.output_folder, addon_zip_file)
+        if not os.path.exists(os.path.dirname(output_folder_path)):
+            os.makedirs(os.path.dirname(output_folder_path))
+
+        return output_folder_path
+
+    def get_extension_zip_path(self):
+        """
+        Gets the path to the Blender extension zip file.
+
+        :return str: The full path to the extension zip file.
+        """
+        version_number = self.get_addon_version_number(self.addon_folder_path)
+        addon_zip_file = f'{self.addon_name}_extension_{version_number}.zip'
         output_folder_path = os.path.join(self.output_folder, addon_zip_file)
         if not os.path.exists(os.path.dirname(output_folder_path)):
             os.makedirs(os.path.dirname(output_folder_path))
@@ -167,6 +159,40 @@ class AddonPackager:
         shutil.rmtree(versioned_folder_path)
 
         # return the full path to the zip file
+        return versioned_zip_file_path
+
+    def zip_extension(self):
+        """
+        Zips up the addon as a Blender extension package.
+        """
+        manifest_path = os.path.join(self.addon_folder_path, MANIFEST_FILE_NAME)
+        if not os.path.exists(manifest_path):
+            raise FileNotFoundError(f'Missing extension manifest: {manifest_path}')
+
+        logging.info(f'zipping extension "{self.addon_name}" to "{self.output_folder}"')
+
+        versioned_zip_file_path = self.get_extension_zip_path()
+        versioned_folder_path = versioned_zip_file_path.replace('.zip', '')
+
+        if sys.platform == 'win32':
+            self.set_folder_contents_permissions(os.path.join(self.addon_folder_path, os.pardir), 0o777)
+
+        if os.path.exists(versioned_zip_file_path):
+            try:
+                os.remove(versioned_zip_file_path)
+            except PermissionError:
+                logging.warning(f'Could not delete {versioned_folder_path}!')
+
+        shutil.rmtree(versioned_folder_path, ignore_errors=True)
+        shutil.copytree(
+            self.addon_folder_path,
+            versioned_folder_path,
+            ignore=shutil.ignore_patterns(*IGNORE_PATTERNS)
+        )
+
+        shutil.make_archive(versioned_folder_path, 'zip', versioned_folder_path)
+        shutil.rmtree(versioned_folder_path)
+
         return versioned_zip_file_path
 
     def install_addon(self):

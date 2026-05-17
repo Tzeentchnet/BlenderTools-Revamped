@@ -2,13 +2,20 @@ site_name: Documentation
 
 nav:
     - Home: index.md
+    - Getting Started: getting-started.md
     - Addons: 
         - Send to Unreal: '!include ./docs/send2ue/mkdocs.yml'
         - UE to Rigify: '!include ./docs/ue2rigify/mkdocs.yml'
-    - Contributing: 
-        - Help Develop: contributing/development.md
-        - Help Document: contributing/documentation.md
-        - Help Test: contributing/testing.md
+    - Architecture:
+        - Overview: architecture/index.md
+        - Code Organization: architecture/code-organization.md
+        - Send to Unreal Pipeline: architecture/send2ue-pipeline.md
+        - UE to Rigify Pipeline: architecture/ue2rigify-pipeline.md
+        - UE 5.7 and Blender 5 Upgrade Plan: architecture/ue57-blender5-upgrade-plan.md
+    - Contributing:
+        - Development: contributing/development.md
+        - Testing: contributing/testing.md
+        - Distribution: contributing/distribution.md
 
 
 markdown_extensions:
@@ -19,11 +26,16 @@ markdown_extensions:
 - pymdownx.inlinehilite
 - pymdownx.snippets
 - pymdownx.superfences
+- pymdownx.details
+-   pymdownx.tabbed:
+        alternate_style: true
 - attr_list
 - admonition
+- markdown.extensions.md_in_html
 
 plugins:
     monorepo:
+    mermaid2:
     termynal:
         buttons: macos
         prompt_literal_start: [$, '>', '>>>']
@@ -34,6 +46,13 @@ plugins:
 theme:
     features:
         - navigation.instant
+        - navigation.tabs
+        - navigation.sections
+        - navigation.top
+        - toc.follow
+        - search.highlight
+        - search.suggest
+        - content.code.copy
     favicon: images/icons/favicon.ico
     icon:
         repo: fontawesome/brands/github

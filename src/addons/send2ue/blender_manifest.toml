@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+id = "send2ue"
+version = "2.6.8"
+name = "Send to Unreal"
+tagline = "Send Blender assets to Unreal Engine"
+maintainer = "Blender Tools maintainers"
+type = "add-on"
+website = "https://poly-hammer.github.io/BlenderTools/send2ue"
+tags = ["Import-Export"]
+blender_version_min = "4.2.0"
+license = ["SPDX:MIT"]
+
+[permissions]
+files = "Export FBX and Alembic files, read and write settings templates, and access selected asset paths."
+network = "Communicate with local Unreal Editor remote execution and RPC endpoints."

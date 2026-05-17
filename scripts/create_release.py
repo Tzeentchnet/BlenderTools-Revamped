@@ -6,6 +6,11 @@ from datetime import datetime
 from github import Github
 
 BLENDER_ADDONS = list(filter(None, os.environ.get('BLENDER_ADDONS', 'send2ue,ue2rigify').split(',')))
+BLENDER_PACKAGE_FORMATS = [
+    package_format.strip()
+    for package_format in os.environ.get('BLENDER_PACKAGE_FORMATS', 'legacy,extension').split(',')
+    if package_format.strip()
+]
 PROJECT_FOLDER = os.path.join(
     os.path.dirname(__file__),
     os.pardir
@@ -57,6 +62,18 @@ class ReleaseAddon:
 
         return releases
 
+    def get_release(self, title):
+        """
+        Gets a release by title.
+
+        :param str title: The release title.
+        :return: The release if it exists.
+        """
+        for release in self.repo.get_releases():
+            if release.title == title:
+                return release
+        return None
+
     def get_version(self):
         """
         Gets the version of the addon from the given .zip file path.
@@ -91,17 +108,15 @@ class ReleaseAddon:
 
     def create_release(self):
         """
-        Creates a release for the addon if it doesn't exist already.
+        Creates or updates a release for the addon.
         """
-        # get the previous addon releases
-        previous_releases = self.get_previous_releases()
-
         # get the addon name and version
         version = self.get_version()
         title = self.format_title(version)
+        release = self.get_release(title)
 
         # if a release of that addon doesn't already exist
-        if title not in previous_releases:
+        if not release:
             logging.info(f'Creating release "{title}"')
             # create a release
             release = self.repo.create_git_release(
@@ -109,15 +124,23 @@ class ReleaseAddon:
                 message=self.get_message(),
                 tag=datetime.utcnow().strftime("%Y%m%d%H%M%S")
             )
+        else:
+            logging.info(f'Using existing release "{title}"')
 
-            logging.info(f'Uploading "{self.zip_file}"')
-            # upload the zip file
-            release.upload_asset(
-                path=self.zip_file,
-                name=os.path.basename(self.zip_file),
-                content_type='application/zip'
-            )
-            logging.info(f'Successfully released!')
+        asset_name = os.path.basename(self.zip_file)
+        existing_asset_names = [asset.name for asset in release.get_assets()]
+        if asset_name in existing_asset_names:
+            logging.info(f'Skipping existing asset "{asset_name}"')
+            return
+
+        logging.info(f'Uploading "{self.zip_file}"')
+        # upload the zip file
+        release.upload_asset(
+            path=self.zip_file,
+            name=asset_name,
+            content_type='application/zip'
+        )
+        logging.info(f'Successfully released!')
 
 
 def package_addons(addon_release_folder):
@@ -137,7 +160,13 @@ def package_addons(addon_release_folder):
     for addon_name in BLENDER_ADDONS:
         addon_folder_path = os.path.join(PROJECT_FOLDER, 'src', 'addons', addon_name)
         addon_packager = AddonPackager(addon_name, addon_folder_path, addon_release_folder)
-        addon_packager.zip_addon()
+        for package_format in BLENDER_PACKAGE_FORMATS:
+            if package_format == 'legacy':
+                addon_packager.zip_addon()
+            elif package_format == 'extension':
+                addon_packager.zip_extension()
+            else:
+                raise ValueError(f'Unsupported package format: {package_format}')
 
 
 if __name__ == '__main__':

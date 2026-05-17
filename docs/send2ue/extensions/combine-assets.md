@@ -4,30 +4,30 @@ The _Combine Assets_ extension provides a convenient way to combine blender obje
 options, each provides a different way to customize your export.
 
 ## Overview
-![1](./images/combine-assets/1.png)
+![1](../../images/send2ue/extensions/combine-assets/1.png)
 
 ## Properties
 ## Combine
 #### _off_
 This exports each object and particle system in the `Export` collection as individual assets.
 
-![](./images/combine-assets/off.png){style: "width: 400;"}
+![](../../images/send2ue/extensions/combine-assets/off.png){: style="max-width: 400px"}
 
 #### _child meshes_
 For each empty object or armature parent, this combines its child meshes into a single mesh when exported.
 
-![](./images/combine-assets/child_meshes.png){style: "width: 400;"}
+![](../../images/send2ue/extensions/combine-assets/child_meshes.png){: style="max-width: 400px"}
 
 #### _groom per mesh_
 For each mesh in the Export collection, this combines every hair objects/systems surfaced on the mesh as a single groom asset.
 
-![](./images/combine-assets/groom_per_mesh.png){style: "width: 400;"}
+![](../../images/send2ue/extensions/combine-assets/groom_per_mesh.png){: style="max-width: 400px"}
 
 #### _groom per combined mesh_
 For each empty object or armature parent, this combines its child meshes into a single mesh when exported.
 For each combined mesh, all hair objects/systems surfaced on it export as a single groom asset.
 
-![](./images/combine-assets/groom_per_combined_mesh.png){style: "width: 400;"}
+![](../../images/send2ue/extensions/combine-assets/groom_per_combined_mesh.png){: style="max-width: 400px"}
 
 ## UI
 The settings can be found under the `Export` tab
@@ -36,7 +36,7 @@ The settings can be found under the `Export` tab
 For options _**child meshes**_, and _**groom per combined mesh**_, all child meshes under an empty
 will be combined into one static mesh using the name of the empty.
 
-![0](./images/combine-assets/0.png)
+![0](../../images/send2ue/extensions/combine-assets/0.png)
 
 In this example the name of the combine static mesh in unreal would be `CombinedCubes`
 
@@ -48,7 +48,7 @@ In this example the name of the combine static mesh in unreal would be `Combined
     In this example the final name of the combined asset is `S_Boards_Platform_1x1` and all the collisions below match
     to each mesh within the combined asset.
 
-    ![3](./images/combine-assets/3.png)
+    ![3](../../images/send2ue/extensions/combine-assets/3.png)
 
 ## Skeletal Meshes
 For options _**child meshes**_, and **_groom per combined mesh_**, all child meshes under an armature
@@ -61,7 +61,7 @@ will be combined into one skeletal mesh using the name of the first child mesh i
     [immediate parent name](use-immediate-parent-name.md)
     extension can be useful.
 
-![2](./images/combine-assets/2.png)
+![2](../../images/send2ue/extensions/combine-assets/2.png)
 
 In this example the name of the combine skeletal mesh in unreal would be `SK_Mannequin_Female`
 

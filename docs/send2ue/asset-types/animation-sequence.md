@@ -2,7 +2,7 @@
 
 When creating Animation, Send to Unreal looks for [action strips](https://docs.blender.org/manual/en/latest/editors/nla/strips.html#action-strips) in the Blender NLA Editor.
 
-![1](./images/animation/1.png)
+![1](../../images/send2ue/asset-types/animation/1.png)
 
 The NLA Editor is used to determine several things:
 1. Which actions belong to an armature object.
@@ -31,12 +31,12 @@ The NLA Editor is used to determine several things:
 ## Skeletal Mesh with Animation
 The animation can be imported along with entire skeletal mesh.
 
-![2](./images/animation/2.gif)
+![2](../../images/send2ue/asset-types/animation/2.gif)
 
 In this case you can see the Skeletal Mesh, Skeleton, Physics Asset, and Animation are
 all sent in a single operation.
 
-![3](./images/animation/3.gif)
+![3](../../images/send2ue/asset-types/animation/3.gif)
 
 ## Only Animation
 What if the skeleton and skeletal mesh already exist in your project, and you just want to
@@ -46,13 +46,13 @@ import options in the [import settings](../settings/import.md) except for Animat
 to the Skeleton asset under the [Paths](../settings/paths.md#skeleton-asset-unreal)
 tab in the settings dialog.
 
-![4](./images/animation/4.gif)
+![4](../../images/send2ue/asset-types/animation/4.gif)
 
 !!! note 
 
       An easy way to do this is to right-click the unreal Skeleton asset and click "Copy Reference".
 
-![5](./images/animation/5.gif)
+![5](../../images/send2ue/asset-types/animation/5.gif)
 
 In this case two strips were un-muted, therefore two animations were imported onto the referenced skeleton asset.
 !!! note 
@@ -68,7 +68,7 @@ Here is an example of how to send shape key animation in blender to unreal as an
       The [export custom property fcurves](../settings/export.md#export-custom-property-fcurves) must be set to true in
       order for this to work. Also note that this can apply to any custom property fcurves not just the morph targets fcurve.
 
-![6](./images/animation/6.gif)
+![6](../../images/send2ue/asset-types/animation/6.gif)
 
 In this example a driver is created so that a custom float property `head_swell` on the armature object drives a shape key
 value. Furthermore, that custom property value is keyed in the `third_person_walk01` action.
@@ -81,11 +81,11 @@ value. Furthermore, that custom property value is keyed in the `third_person_wal
 !!! note 
 
       This is what the driver settings look like:
-      ![7](./images/animation/7.png)
+      ![7](../../images/send2ue/asset-types/animation/7.png)
 
 
 Also note that on the Import tab under the FBX import settings `Import Morph Targets` must be set to true.
 After moving the mannequin mesh and armature into the `Export` collection and running the send to unreal operation,
 the animation should import with the animated morph target value in the `third_person_walk01` animation.
 
-![8](./images/animation/8.gif)
+![8](../../images/send2ue/asset-types/animation/8.gif)
