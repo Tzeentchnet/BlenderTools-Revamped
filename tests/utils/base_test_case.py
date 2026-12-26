@@ -520,7 +520,7 @@ class BaseSend2ueTestCase(BaseTestCase):
 
     def run_skeleton_tests(self, object_name):
         """
-        https://github.com/EpicGamesExt/BlenderTools/issues/249
+        https://github.com/EpicGames/BlenderTools/issues/249
         This feature allows swapping out meshes on existing skeletons.
         """
         folder_path = self.blender.get_addon_property('scene', 'send2ue', 'unreal_mesh_folder_path')
@@ -883,21 +883,21 @@ class BaseSend2ueTestCase(BaseTestCase):
     def test_lods(self):
         """
         Sends both cube meshes with lods to unreal.
-        https://github.com/EpicGamesExt/BlenderTools/issues/331
+        https://github.com/EpicGames/BlenderTools/issues/331
         """
         raise NotImplementedError('This test case must be implemented or skipped')
 
     def test_sockets(self):
         """
         Sends a Cube with sockets to unreal.
-        https://github.com/EpicGamesExt/BlenderTools/issues/69
+        https://github.com/EpicGames/BlenderTools/issues/69
         """
         raise NotImplementedError('This test case must be implemented or skipped')
 
     def test_collisions(self):
         """
         Sends a Cube with complex collisions to unreal.
-        https://github.com/EpicGamesExt/BlenderTools/issues/22
+        https://github.com/EpicGames/BlenderTools/issues/22
         """
         raise NotImplementedError('This test case must be implemented or skipped')
 
@@ -910,7 +910,7 @@ class BaseSend2ueTestCase(BaseTestCase):
     def test_textures(self):
         """
         Sends a Cube with a textured material to unreal.
-        https://github.com/EpicGamesExt/BlenderTools/issues/83
+        https://github.com/EpicGames/BlenderTools/issues/83
         """
         raise NotImplementedError('This test case must be implemented or skipped')
 
@@ -923,7 +923,7 @@ class BaseSend2ueTestCase(BaseTestCase):
     def test_export_object_name_as_root_option(self):
         """
         Tests export object name as root option.
-        https://github.com/EpicGamesExt/BlenderTools/issues/121
+        https://github.com/EpicGames/BlenderTools/issues/121
         """
         raise NotImplementedError('This test case must be implemented or skipped')
 
@@ -939,7 +939,7 @@ class BaseSend2ueTestCase(BaseTestCase):
     def test_use_object_origin_option(self):
         """
         Offsets Cube1_LOD0 and tests with the use_object_origin option on and off.
-        https://github.com/EpicGamesExt/BlenderTools/issues/223
+        https://github.com/EpicGames/BlenderTools/issues/223
         """
         raise NotImplementedError('This test case must be implemented or skipped')
 

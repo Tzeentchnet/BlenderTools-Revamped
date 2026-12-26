@@ -4,7 +4,7 @@
 
 Blender Tools Revamped is a collection of Blender add-ons for game-development workflows between Blender and Unreal Engine.
 
-This fork is for Blender 5 and Unreal Engine 5.7 and newer. It is derived from Epic Games' original [BlenderTools](https://github.com/EpicGamesExt/BlenderTools) repository and includes work carried forward by Poly Hammer, JoshQuake, and community contributors. This fork is maintained by [TzeentchNet](https://github.com/Tzeentchnet) and is not affiliated with Epic Games.
+This fork is for Blender 5 and Unreal Engine 5.7 and newer. It is derived from Epic Games' original [BlenderTools](https://github.com/EpicGames/BlenderTools) repository and includes work carried forward by Poly Hammer, JoshQuake, and community contributors. This fork is maintained by [TzeentchNet](https://github.com/Tzeentchnet) and is not affiliated with Epic Games.
 
 ## Support
 

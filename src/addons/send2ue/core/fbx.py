@@ -119,7 +119,7 @@ class _ExporterHooks:
     def installed(self):
         """
         Installs the hooks and always restores the exporter, since the regular FBX export uses the same module.
-        https://github.com/EpicGamesExt/BlenderTools/issues/598
+        https://github.com/EpicGames/BlenderTools/issues/598
         """
         wrapper_class = getattr(self.module, 'ObjectWrapper', None)
         targets = [

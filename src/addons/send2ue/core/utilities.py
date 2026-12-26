@@ -795,7 +795,7 @@ def is_unreal_connected():
     Checks if the unreal rpc server is connected, and if not attempts a bootstrap.
     """
     # skips checking for and unreal connection if in send to disk mode
-    # https://github.com/EpicGamesExt/BlenderTools/issues/420
+    # https://github.com/EpicGames/BlenderTools/issues/420
     if bpy.context.scene.send2ue.path_mode == PathModes.SEND_TO_DISK.value:
         return True
 
@@ -828,7 +828,7 @@ def is_collision_of(asset_name, mesh_object_name, properties):
     :param PropertyData properties: A property data instance that contains all property values of the tool.
     """
     # white space and special characters are already replaced in the asset name
-    # https://github.com/EpicGamesExt/BlenderTools/issues/397#issuecomment-1333982590
+    # https://github.com/EpicGames/BlenderTools/issues/397#issuecomment-1333982590
     mesh_object_name = re.sub(RegexPresets.INVALID_SOCKET_CHARACTERS, '_', mesh_object_name.strip())
 
     # global regex flags are only allowed at the start of an expression
