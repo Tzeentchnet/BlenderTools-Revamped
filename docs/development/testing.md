@@ -8,7 +8,7 @@ There are three groups of tests. Start with the first one, since it is the faste
 | [Blender](#blender) | Blender 5.0 or newer | 1 minute for each add-on |
 | [Blender and Unreal](#blender-and-unreal) | Blender, and Unreal 5.7 or newer | 10 to 15 minutes |
 
-The first two run on GitHub for every pull request, with Blender 5.0, 5.1, 5.2 and 5.3. The workflow downloads Blender from [download.blender.org](https://download.blender.org/release/). The last one only runs on your own computer, because it needs an installed Unreal Engine.
+The first two run on GitHub for pull requests and changes on `main` that touch the add-ons, scripts or tests. One job tests Blender 5.0, 5.1, 5.2 and 5.3 after each other. It downloads Blender from [download.blender.org](https://download.blender.org/release/). The last one only runs on your own computer, because it needs an installed Unreal Engine.
 
 ## Python
 

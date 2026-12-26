@@ -1,15 +1,17 @@
 name: Create Release
+
 on:
   workflow_dispatch:
     inputs:
       addons:
         type: choice
         description: The add-ons to release
-        default: 'send2ue,ue2rigify'
+        default: send2ue,ue2rigify
         options:
-        - 'ue2rigify'
-        - 'send2ue'
-        - 'send2ue,ue2rigify'
+          - send2ue,ue2rigify
+          - send2ue
+          - ue2rigify
+
 permissions:
   contents: write
 
@@ -17,19 +19,13 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
+      - name: Check the add-ons
+        run: python3 -m unittest discover --start-directory tests --pattern "test_addon_manifests.py"
 
-      - name: Check Add-ons
-        run: python -m unittest discover --start-directory tests --pattern "test_addon_manifests.py"
-
-      - name: Create Release
+      - name: Create the releases
         env:
           GH_TOKEN: ${{ github.token }}
           BLENDER_ADDONS: ${{ inputs.addons }}
-        run: python scripts/create_release.py
+        run: python3 scripts/create_release.py

@@ -1,26 +1,33 @@
 ---
-name: Compatibility Report
-about: Report a problem with Blender 5 or Unreal Engine 5.7 and newer in this fork.
+name: Bug report
+about: Report a problem with Send to Unreal or UE to Rigify.
 title: ''
 labels: bug
 assignees: ''
 
 ---
 
-Use this template for problems with Blender 5.0 and newer, and Unreal Engine 5.7 and newer.
+<!--
+The add-ons work with Blender 5.0 and newer, and Unreal Engine 5.7 and newer.
+The troubleshooting pages may already have the answer:
+https://github.com/Tzeentchnet/BlenderTools/blob/main/docs/send2ue/troubleshooting.md
+https://github.com/Tzeentchnet/BlenderTools/blob/main/docs/ue2rigify/troubleshooting.md
+-->
 
-Create a title with the addon name first, for example `Send to Unreal - static mesh export fails`.
+* **Add-on and version:** For example Send to Unreal 3.0.0
+* **Blender version:** For example 5.3.0
+* **Unreal version:** For example 5.8
+* **System:** Windows, macOS or Linux
 
-## Compatibility Issue
+**Steps to reproduce**
 
-* **Addon:** Send to Unreal or UE to Rigify
-* **Workflow:** Example: Pipeline > Export > Push Assets
-* **Steps to Reproduce:**
-* **Expected Result:**
-* **Actual Result:**
-* **Error Log:** Paste the full error log.
-* **OS:** Windows, macOS, or Linux
-* **Addon Version or Commit:**
-* **Blender Version:** Example: Blender 5.3.0
-* **Unreal Version:** Example: Unreal Engine 5.8
-* **Notes:** Any scene, asset, or test-case detail needed to reproduce the issue.
+1.
+
+**What should happen, and what happens instead**
+
+**Full error message**
+
+```
+```
+
+**Anything else, like a small .blend file that shows the problem**

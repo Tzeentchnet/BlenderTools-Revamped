@@ -81,7 +81,7 @@ dev_helpers.install_addon_zips(['send2ue', 'ue2rigify'])
 
 1. Run the [Blender tests](testing.md#blender) with the new version.
 2. Read the Python API changes in its release notes. For something that is useful but optional, add a [feature flag](blender5-rebuild.md#feature-flags).
-3. Add the version to `.github/workflows/tests.yml`, `.vscode/tasks.json`, and the support tables in the documentation.
+3. Add the version to `BLENDER_VERSIONS` in `.github/workflows/tests.yml`, `.vscode/tasks.json`, and the support tables in the documentation.
 
 ## Documentation
 
