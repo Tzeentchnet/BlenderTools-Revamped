@@ -10,8 +10,8 @@ assignees: ''
 <!--
 The add-ons work with Blender 5.0 and newer, and Unreal Engine 5.7 and newer.
 The troubleshooting pages may already have the answer:
-https://github.com/Tzeentchnet/BlenderTools/blob/main/docs/send2ue/troubleshooting.md
-https://github.com/Tzeentchnet/BlenderTools/blob/main/docs/ue2rigify/troubleshooting.md
+https://github.com/Tzeentchnet/BlenderTools-Revamped/blob/main/docs/send2ue/troubleshooting.md
+https://github.com/Tzeentchnet/BlenderTools-Revamped/blob/main/docs/ue2rigify/troubleshooting.md
 -->
 
 * **Add-on and version:** For example Send to Unreal 3.0.0

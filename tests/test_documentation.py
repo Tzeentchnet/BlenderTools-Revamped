@@ -6,7 +6,7 @@ from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS = REPO_ROOT / 'docs'
-DOCS_URL = 'https://github.com/Tzeentchnet/BlenderTools/tree/main/'
+DOCS_URL = 'https://github.com/Tzeentchnet/BlenderTools-Revamped/tree/main/'
 
 PAGES = [REPO_ROOT / 'README.md', *sorted(DOCS.rglob('*.md'))]
 LINK = re.compile(r'\]\(([^)\s]+)\)|(?:src|href)="([^"]+)"')

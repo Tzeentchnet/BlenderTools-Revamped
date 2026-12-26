@@ -7,7 +7,7 @@ from enum import Enum
 class ToolInfo(Enum):
     NAME = 'ue2rigify'
     LABEL = 'UE to Rigify'
-    DOCUMENTATION = 'https://github.com/Tzeentchnet/BlenderTools/tree/main/docs/ue2rigify'
+    DOCUMENTATION = 'https://github.com/Tzeentchnet/BlenderTools-Revamped/tree/main/docs/ue2rigify'
 
 
 class Modes(Enum):

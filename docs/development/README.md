@@ -25,8 +25,8 @@ flowchart LR
 The add-ons, scripts and tests only need Python 3.11 or newer, without any packages. You don't need containers or access to other repositories.
 
 ```shell
-git clone https://github.com/Tzeentchnet/BlenderTools.git
-cd BlenderTools
+git clone https://github.com/Tzeentchnet/BlenderTools-Revamped.git
+cd BlenderTools-Revamped
 ```
 
 Code completion for `bpy` in your editor is the only thing that needs a package:

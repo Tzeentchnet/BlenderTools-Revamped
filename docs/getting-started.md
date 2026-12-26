@@ -13,7 +13,7 @@ For Blender 3.6 or 4.x, use Send to Unreal 2.6.8 and UE to Rigify 1.7.6.
 ## Install the add-ons
 
 1. If you have an older version, remove it in `Edit > Preferences > Add-ons` and restart Blender. Your templates are kept.
-2. Download `send2ue-<version>.zip` or `ue2rigify-<version>.zip` from the [Releases page](https://github.com/Tzeentchnet/BlenderTools/releases).
+2. Download `send2ue-<version>.zip` or `ue2rigify-<version>.zip` from the [Releases page](https://github.com/Tzeentchnet/BlenderTools-Revamped/releases).
 3. Drag the zip file into Blender. You can also open the menu in the top right corner of `Edit > Preferences > Get Extensions`, and select `Install from Disk`.
 
 UE to Rigify is now ready: continue with its [quickstart](ue2rigify/quickstart.md). Send to Unreal also needs a few settings in Unreal.

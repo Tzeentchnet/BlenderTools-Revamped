@@ -1,6 +1,6 @@
-# Blender Tools Documentation
+# Blender Tools Revamped Documentation
 
-Blender Tools is a pair of Blender extensions for working with Unreal Engine.
+Blender Tools Revamped is a pair of Blender extensions for working with Unreal Engine.
 
 | Send to Unreal | UE to Rigify |
 | --- | --- |

@@ -35,7 +35,7 @@ class ToolInfo(Enum):
     NAME = 'send2ue'
     APP = 'blender'
     LABEL = 'Send to Unreal'
-    DOCUMENTATION = 'https://github.com/Tzeentchnet/BlenderTools/tree/main/docs/send2ue'
+    DOCUMENTATION = 'https://github.com/Tzeentchnet/BlenderTools-Revamped/tree/main/docs/send2ue'
     EXPORT_COLLECTION = 'Export'
     COLLECTION_NAMES = [EXPORT_COLLECTION]
     FCURVE_FILE = '{file_path}_custom_property_fcurves.json'

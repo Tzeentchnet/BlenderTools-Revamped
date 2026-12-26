@@ -1,6 +1,6 @@
 # Releasing
 
-Releases are zip files attached to [GitHub Releases](https://github.com/Tzeentchnet/BlenderTools/releases). They are created by a workflow that is started by hand.
+Releases are zip files attached to [GitHub Releases](https://github.com/Tzeentchnet/BlenderTools-Revamped/releases). They are created by a workflow that is started by hand.
 
 ## Versions
 
