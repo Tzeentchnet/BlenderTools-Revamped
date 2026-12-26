@@ -1,68 +1,77 @@
 # Getting Started
 
-This page covers the practical setup path for this fork of Blender Tools. Use it to install the add-ons and configure Unreal for Send to Unreal.
+## What you need
 
-## What to Install
-
-| Tool | Required for | Notes |
+| | Needed for | Notes |
 | --- | --- | --- |
 | Blender 5.0 or newer | Both add-ons | Tested with 5.0, 5.1, 5.2 LTS and 5.3. |
 | Unreal Engine 5.7 or newer | Send to Unreal | Tested with 5.8. |
 | Rigify | UE to Rigify | Ships with Blender. The panel has a button to enable it. |
-| Python Editor Script Plugin | Send to Unreal | Enable it in the Unreal project, together with remote execution. |
-| Alembic Groom Importer and Groom | Grooms in Send to Unreal | Only if you send grooms. |
 
 For Blender 3.6 or 4.x, use Send to Unreal 2.6.8 and UE to Rigify 1.7.6.
 
-## Install the Add-ons
+## Install the add-ons
 
 1. If you have an older version, remove it in `Edit > Preferences > Add-ons` and restart Blender. Your templates are kept.
-1. Download `send2ue-<version>.zip` or `ue2rigify-<version>.zip` from the Releases page of this repository.
-1. Drag the zip file into Blender. You can also use `Edit > Preferences > Get Extensions`, open the menu in the top right corner, and select `Install from Disk`.
+2. Download `send2ue-<version>.zip` or `ue2rigify-<version>.zip` from the [Releases page](https://github.com/Tzeentchnet/BlenderTools/releases).
+3. Drag the zip file into Blender. You can also open the menu in the top right corner of `Edit > Preferences > Get Extensions`, and select `Install from Disk`.
 
-## Configure Unreal for Send to Unreal
+UE to Rigify is now ready: continue with its [quickstart](ue2rigify/quickstart.md). Send to Unreal also needs a few settings in Unreal.
 
-Open the Unreal project that should receive assets from Blender, then configure these settings.
+## Set up your Unreal project
 
-Required plugins:
+You do this once for every project that receives assets from Blender. All pages are in the `Edit` menu of the Unreal Editor.
 
-- `Python Editor Script Plugin`
-- `Editor Scripting Utilities`
+<img src="images/unreal/edit-menu.png" alt="The Edit menu of the Unreal Editor" width="380">
 
-Optional plugins for groom workflows:
+### 1. Enable the plugins
 
-- `Alembic Groom Importer`
-- `Groom`
+Open `Edit > Plugins`, search for each plugin, and enable it.
 
-Remote execution:
+| Plugin | Needed for |
+| --- | --- |
+| Python Editor Script Plugin | Everything |
+| Editor Scripting Utilities | Everything |
+| Alembic Groom Importer | [Grooms](send2ue/groom.md) |
+| Groom | [Grooms](send2ue/groom.md) |
 
-1. Open `Edit > Project Settings`.
-1. Search for `python`.
-1. Enable remote execution.
-1. Set the multicast bind address to `127.0.0.1` on Windows or `0.0.0.0` on macOS/Linux.
+![The Python Editor Script Plugin in the plugin browser](images/unreal/plugin-python.png)
 
-!!! note "The FBX importer of Unreal"
+<details>
+<summary>Pictures of the other plugins</summary>
 
-    Since Unreal Engine 5.5, FBX files are imported by Interchange, which gives skeletal meshes from Blender the wrong size. Send to Unreal uses the older importer while it imports, so you don't have to change `DefaultEngine.ini` for it.
+![Editor Scripting Utilities in the plugin browser](images/unreal/plugin-editor-scripting.png)
 
-## First Run
+![Alembic Groom Importer and Groom in the plugin browser](images/unreal/plugin-groom.png)
 
-Send to Unreal:
+</details>
 
-1. Open Blender and Unreal.
-1. Put a test object in Blender's `Export` collection.
-1. In Blender, run `Pipeline > Export > Send to Unreal`.
-1. Confirm the asset appears in the Unreal project.
+Restart the editor when it asks for it.
 
-UE to Rigify:
+### 2. Enable remote execution
 
-1. Import or open a source rig.
-1. Open the `UE to Rigify` panel in the 3D View sidebar.
-1. Select the source rig and use the conversion workflow described in the [UE to Rigify quickstart](ue2rigify/introduction/quickstart.md).
+1. Open `Edit > Project Settings` and search for `remote execution`.
+2. Turn on `Enable Remote Execution?`.
+3. Keep `127.0.0.1` as the `Multicast Bind Address` on Windows. Use `0.0.0.0` on macOS and Linux.
 
-## Next Steps
+![Remote execution in the project settings](images/unreal/remote-execution.png)
 
-- Read the [Send to Unreal quickstart](send2ue/introduction/quickstart.md).
-- Read the [UE to Rigify quickstart](ue2rigify/introduction/quickstart.md).
-- Read [Blender 5 Rebuild](architecture/blender5-rebuild.md) for what changed since the last version.
-- Read the [development notes](contributing/development.md) to work on the add-ons.
+### 3. Only for grooms: enable the skin cache
+
+Search the project settings for `skin cache`, and set `Skin Cache Shader Support` to `Inline and Skin Cache Shaders`. Without it, hair doesn't follow a skeletal mesh. Older versions of Unreal call this setting `Support Compute Skin Cache`.
+
+![The skin cache in the project settings](images/unreal/skin-cache.png)
+
+### 4. Recommended: keep Unreal updating in the background
+
+Open `Edit > Editor Preferences`, search for `less cpu`, and turn off `Use Less CPU when in Background`. You then see your changes in Unreal without clicking on its window first.
+
+![Use Less CPU when in Background in the editor preferences](images/unreal/background-cpu.png)
+
+> [!NOTE]
+> Since Unreal Engine 5.5, FBX files are imported by Interchange, which gives skeletal meshes from Blender the wrong size. Send to Unreal uses the older importer while it imports, so you don't have to change anything for it.
+
+## Next steps
+
+- [Send your first asset to Unreal](send2ue/quickstart.md)
+- [Convert your first character to a Rigify rig](ue2rigify/quickstart.md)

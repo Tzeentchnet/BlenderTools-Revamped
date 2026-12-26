@@ -34,10 +34,7 @@ if debug:
         import debugpy
         port = int(os.environ.get('BLENDER_DEBUG_PORT', 5678))
         debugpy.configure(python=os.environ.get('BLENDER_PYTHON_EXE', sys.executable))
-        if os.environ.get('TEST_ENVIRONMENT'):
-            debugpy.listen(('0.0.0.0', port))
-        else:
-            debugpy.listen(port)
+        debugpy.listen(port)
         logger.info(f'Waiting for debugger to attach on port {port}...')
         debugpy.wait_for_client()
     except ImportError:

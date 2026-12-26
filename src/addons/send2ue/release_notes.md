@@ -17,6 +17,7 @@
 ## Fixes
 * Unreal `5.5` and newer: the legacy FBX importer is used during the import, without changing `DefaultEngine.ini`. Without it, skeletal meshes arrived 100 times too small.
 * Unreal `5.8`: resetting the LODs of a skeletal mesh failed, because the function was renamed.
+* The validation of project settings knows the new name of the skin cache setting in Unreal `5.8`, and also accepts `Skin Cache Shaders Only`.
 * Grooms: with the option to create a blueprint, only the first groom of a mesh could end up in it.
 * Large meshes and long logs could break the connection with `Remote party failed to send a valid response!`.
 * The connection works with Python `3.13`, which Blender `5.1` and newer use.

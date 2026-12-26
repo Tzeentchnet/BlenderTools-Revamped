@@ -22,18 +22,6 @@ class InvalidClassMethod(BaseRPCException):
         BaseRPCException.__init__(self, self.message, line_link)
 
 
-class InvalidTestCasePort(BaseRPCException):
-    """
-    Raised when a rpc test case class does not have a port defined.
-    """
-    def __init__(self, cls, message=None, line_link=''):
-        self.message = message
-
-        if message is None:
-            self.message = f'\n  You must set {cls.__name__}.port to a supported RPC port.'
-        BaseRPCException.__init__(self, self.message, line_link)
-
-
 class InvalidKeyWordParameters(BaseRPCException):
     """
     Raised when a rpc function has key word arguments in its parameters.

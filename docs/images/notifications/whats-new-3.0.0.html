@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<!--
+  The header image of the README, for Send to Unreal 3.0.0 and UE to Rigify 2.0.0.
+
+  For a new version, copy this file, give it the version of the release, and change the text. Then make the image
+  with Chrome or Edge, which is 2000 x 1120 pixels:
+
+  chrome --headless --hide-scrollbars --force-device-scale-factor=2 --window-size=1000,560
+         --screenshot=<full path>/whats-new-3.0.0.png file:///<full path>/whats-new-3.0.0.html
+
+  The colors are those of the default theme of Blender 5.3. The font is Inter, Copyright 2016 The Inter Project
+  Authors, licensed under the SIL Open Font License 1.1 (https://openfontlicense.org).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What's New in Blender Tools</title>
+<style>
+  @font-face {
+    font-family: Inter;
+    src: url("assets/inter-latin.woff2") format("woff2");
+    font-weight: 100 900;
+  }
+
+  :root {
+    --region: #303030;
+    --panel: #3d3d3d;
+    --outline: #ffffff18;
+    --text: #e6e6e6;
+    --selected: #4772b3;
+    /* the colors of the icons */
+    --object: #e19658;
+    --data: #00d4a3;
+    --modifier: #74a2ff;
+    --shading: #e0808a;
+    --folder: #ccad63;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+  }
+
+  body {
+    width: 1000px;
+    height: 560px;
+    overflow: hidden;
+    padding: 0 36px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 10px;
+    font: 17px/1 Inter, "Segoe UI", sans-serif;
+    color: var(--text);
+    background:
+      linear-gradient(90deg, #303030f2 0%, #303030d9 45%, #30303000 78%),
+      url("assets/viewport.jpg") center / cover,
+      var(--region);
+  }
+
+  h1 {
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #fff;
+  }
+
+  h1 + p {
+    margin: 0 0 8px;
+    color: #b8b8b8;
+  }
+
+  section {
+    width: 556px;
+    padding: 0 14px 7px;
+    border: 1px solid var(--outline);
+    border-radius: 6px;
+    background: var(--panel);
+    box-shadow: 0 4px 14px #0006;
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 38px;
+    font-size: 17px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  h2 b {
+    padding: 4px 9px;
+    border-radius: 4px;
+    font-size: 15px;
+    font-weight: 500;
+    background: var(--selected);
+  }
+
+  /* the handle in the corner of a panel */
+  h2::after {
+    content: "";
+    width: 18px;
+    height: 7px;
+    margin-left: auto;
+    background: radial-gradient(circle, #8a8a8a 1px, #0000 1.4px) 0 0 / 4.5px 3.5px;
+  }
+
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 29px;
+    white-space: nowrap;
+  }
+
+  svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  h2 svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2;
+  }
+
+  .fill {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .dim {
+    opacity: 0.55;
+  }
+</style>
+</head>
+<body>
+  <h1>What's New</h1>
+  <p>For Blender 5.0 and Unreal Engine 5.7, or newer</p>
+
+  <section>
+    <h2><svg viewBox="0 0 16 16"><path d="M3 5.5l5 5 5-5"/></svg>Send to Unreal <b>3.0.0</b></h2>
+    <ul>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--object)"><path d="M2.5 5.5h3a1.8 1.8 0 1 1 3.4 0h3.1v3a1.8 1.8 0 1 1 0 3.4v2.6H2.5z"/></svg>
+        Installs as a Blender extension: drag in the zip file
+      </li>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--data)"><path class="fill" d="M4 1.6L6.4 4 4 6.4 1.6 4zM12 1.6L14.4 4 12 6.4 9.6 4z"/><path d="M6.6 4h2.8"/><path class="dim" d="M4 9.6L6.4 12 4 14.4 1.6 12zM12 9.6l2.4 2.4-2.4 2.4L9.6 12zM6.6 12h2.8"/></svg>
+        Works with the action slots of Blender 5
+      </li>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--modifier)"><rect class="dim" x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path class="fill" d="M9.5 4.5h3v7h-3z"/></svg>
+        All settings in the sidebar of the 3D viewport
+      </li>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--folder)"><rect class="dim" x="1.5" y="5" width="13" height="6" rx="3"/><path stroke-width="3" d="M4.5 8h4"/></svg>
+        Progress in the status bar, and a way to cancel
+      </li>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--object)"><path class="dim" d="M7 2.5H2.5V13.5H13.5V9"/><path d="M6.5 9.5L13.5 2.5M9.5 2.5h4v4"/></svg>
+        Skeletal meshes arrive in Unreal at the right size
+      </li>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--shading)"><path d="M7 4.5l1.6-1.6a3.2 3.2 0 0 1 4.5 4.5L11.5 9M9 11.5l-1.6 1.6a3.2 3.2 0 0 1-4.5-4.5L4.5 7M6 10l4-4"/></svg>
+        A stable connection for large meshes and long logs
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><svg viewBox="0 0 16 16"><path d="M3 5.5l5 5 5-5"/></svg>UE to Rigify <b>2.0.0</b></h2>
+    <ul>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--data)"><circle cx="8" cy="8" r="4.5"/><path d="M8 1v4M8 11v4M1 8h4M11 8h4"/></svg>
+        Far more exact: baking is off by about 1.5 mm, not 16 mm
+      </li>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--modifier)"><rect x="1.5" y="2" width="5" height="4" rx="1"/><rect x="9.5" y="10" width="5" height="4" rx="1"/><path class="dim" d="M6.5 4c4 0-1 8 3 8"/></svg>
+        The node editor shows the links between bones right away
+      </li>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--folder)"><path d="M5.5 2L2 5.5 5.5 9M2 5.5h7.5a4 4 0 0 1 0 8H6"/></svg>
+        Undo works while you edit the links
+      </li>
+      <li>
+        <svg viewBox="0 0 16 16" color="var(--object)"><path d="M8 1.5l5.5 2v4.5c0 3.2-2.3 5.3-5.5 6.5-3.2-1.2-5.5-3.3-5.5-6.5V3.5z"/><path d="M5.5 8l1.8 1.8L10.7 6"/></svg>
+        Your edits never change the included templates
+      </li>
+    </ul>
+  </section>
+</body>
+</html>

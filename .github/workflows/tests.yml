@@ -12,26 +12,11 @@ on:
       - 'src/addons/**'
       - 'scripts/**'
       - 'tests/**'
-      - '.github/workflows/*tests.yml'
+      - '.github/workflows/tests.yml'
   workflow_dispatch:
-    inputs:
-      integration:
-        type: boolean
-        description: Also run the tests with Unreal. This needs the runner and container images of Poly Hammer.
-        default: false
-      unreal-version:
-        type: string
-        description: The Unreal version for the integration tests
-        default: '5.8'
-      blender-version:
-        type: string
-        description: The Blender version for the integration tests
-        default: '5.2'
 
 permissions:
   contents: read
-  checks: write
-  id-token: write
 
 jobs:
   python:
@@ -49,6 +34,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Manifests and packages
         run: python -m unittest discover --start-directory tests --pattern "test_addon_manifests.py"
+      - name: Documentation
+        run: python -m unittest discover --start-directory tests --pattern "test_documentation.py"
       - name: Utilities
         run: python -m unittest discover --start-directory tests --pattern "test_send2ue_utilities.py"
       - name: Unreal API audit
@@ -106,14 +93,3 @@ jobs:
           for package in packages/*.zip; do
             blender/blender --command extension validate "$package"
           done
-
-  integration:
-    name: Integration
-    if: inputs.integration
-    needs: [python, blender]
-    uses: ./.github/workflows/re-use-tests.yml
-    secrets: inherit
-    with:
-      title: Integration Tests
-      unreal-version: ${{ inputs.unreal-version }}
-      blender-version: ${{ inputs.blender-version }}

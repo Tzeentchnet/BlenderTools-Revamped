@@ -45,7 +45,7 @@ class TestAddonManifests(unittest.TestCase):
                 self.assertEqual(manifest['type'], 'add-on')
                 self.assertEqual(manifest['name'], expected['name'])
                 self.assertEqual(manifest['blender_version_min'], '5.0.0')
-                self.assertEqual(manifest['website'], f'https://poly-hammer.github.io/BlenderTools/{name}')
+                self.assertEqual(manifest['website'], f'https://github.com/Tzeentchnet/BlenderTools/tree/main/docs/{name}')
                 self.assertEqual(manifest['license'], ['SPDX:MIT'])
                 self.assertEqual(set(manifest['tags']) & expected['tags'], expected['tags'])
                 self.assertEqual(set(manifest['permissions']), expected['permissions'])

@@ -343,22 +343,13 @@ def make_remote(
     """
     if not default_imports:
         default_imports = ['import unreal']
-    remap_pairs = []
-    unreal_port = int(os.environ.get('UNREAL_PORT', 9998))
-
-    # use a different remap pairs when inside a container
-    if os.environ.get('TEST_ENVIRONMENT'):
-        unreal_port = int(os.environ.get('UNREAL_PORT', 8998))
-        remap_pairs = [(os.environ.get('HOST_REPO_FOLDER', ''), os.environ.get('CONTAINER_REPO_FOLDER', ''))]
-
     if not port:
-        port = unreal_port
+        port = int(os.environ.get('UNREAL_PORT', 9998))
 
     # if this is not a class then decorate it
     if not inspect.isclass(reference):
         return _make_remote(
             port=port,
-            remap_pairs=remap_pairs,
             default_imports=default_imports
         )(reference)
 
@@ -372,7 +363,6 @@ def make_remote(
                 # note that we use getattr instead of passing the value directly.
                 methods[attribute] = _make_remote(
                     port=port,
-                    remap_pairs=remap_pairs,
                     default_imports=default_imports
                 )(getattr(_cls, attribute))
 

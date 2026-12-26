@@ -1,5 +1,6 @@
 """
-Packages the add-ons, and publishes a GitHub release for each version that isn't released yet:
+Packages the add-ons, and publishes a GitHub release for each version that isn't released yet. This needs the GitHub
+command line tool (https://cli.github.com), which is already there in GitHub Actions:
 
     python scripts/create_release.py
 
@@ -8,10 +9,11 @@ To only create the zip files in the release folder:
     python scripts/create_release.py --package-only
 """
 import argparse
+import json
 import logging
 import os
+import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_FOLDER = Path(__file__).resolve().parent.parent
@@ -43,33 +45,56 @@ def package_addons(output_folder=RELEASE_FOLDER, addons=None):
     return packagers
 
 
-def create_release(repo, packager):
+def run_command(*arguments):
+    """
+    Runs a command in the repository.
+
+    :param arguments: The program and its arguments.
+    :return str: The output of the command.
+    """
+    return subprocess.run(
+        list(map(str, arguments)), cwd=REPO_FOLDER, check=True, stdout=subprocess.PIPE, encoding='utf-8'
+    ).stdout.strip()
+
+
+def run_release_command(command, *arguments):
+    """
+    Runs a release command of the GitHub command line tool, with the account that is logged in or `GH_TOKEN`.
+
+    :param str command: The name of the release command.
+    :param arguments: The arguments of the command.
+    :return str: The output of the command.
+    """
+    # in a fork, the tool would use the repository that it was forked from
+    repo = os.environ.get('GITHUB_REPOSITORY') or run_command('git', 'remote', 'get-url', 'origin')
+    return run_command('gh', 'release', command, *arguments, '--repo', repo)
+
+
+def create_release(packager):
     """
     Creates the release of an add-on if there is none yet, and uploads the zip file if the release doesn't have it.
 
-    :param object repo: The GitHub repository.
     :param AddonPackager packager: The packager of the add-on.
     """
     title = f'{packager.manifest["name"]} {packager.manifest["version"]}'
+    tag = f'{packager.manifest["id"]}-{packager.manifest["version"]}'
     zip_path = packager.get_zip_path()
 
-    release = next((release for release in repo.get_releases() if release.title == title), None)
-    if release:
-        logger.info(f'Using the existing release "{title}"')
-    else:
+    releases = json.loads(run_release_command('list', '--limit', 1000, '--json', 'tagName'))
+    if tag not in [release['tagName'] for release in releases]:
         logger.info(f'Creating the release "{title}"')
-        release = repo.create_git_release(
-            name=title,
-            message=(packager.addon_folder_path / 'release_notes.md').read_text(encoding='utf-8'),
-            tag=datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')
+        run_release_command(
+            'create', tag, zip_path, '--title', title, '--target', run_command('git', 'rev-parse', 'HEAD'),
+            '--notes-file', packager.addon_folder_path / 'release_notes.md'
         )
-
-    if zip_path.name in [asset.name for asset in release.get_assets()]:
-        logger.info(f'Skipping "{zip_path.name}", because the release already has it')
         return
 
-    release.upload_asset(path=str(zip_path), name=zip_path.name, content_type='application/zip')
-    logger.info(f'Uploaded "{zip_path.name}"')
+    assets = json.loads(run_release_command('view', tag, '--json', 'assets'))['assets']
+    if zip_path.name in [asset['name'] for asset in assets]:
+        logger.info(f'Skipping "{zip_path.name}", because the release "{title}" already has it')
+        return
+    run_release_command('upload', tag, zip_path)
+    logger.info(f'Uploaded "{zip_path.name}" to the release "{title}"')
 
 
 def main():
@@ -79,13 +104,9 @@ def main():
     options = parser.parse_args()
 
     packagers = package_addons()
-    if options.package_only:
-        return
-
-    from github import Auth, Github
-    repo = Github(auth=Auth.Token(os.environ['GITHUB_TOKEN'])).get_repo(os.environ['REPO'])
-    for packager in packagers:
-        create_release(repo, packager)
+    if not options.package_only:
+        for packager in packagers:
+            create_release(packager)
 
 
 if __name__ == '__main__':

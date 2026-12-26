@@ -28,19 +28,6 @@
                 "panel": "shared",
                 "focus": true
             }
-        },
-        {
-            "label": "Serve Docs",
-            "command": "mkdocs serve",
-            "type": "shell",
-            "group": {
-                "kind": "build"
-            },
-            "presentation": {
-                "reveal": "always",
-                "panel": "shared",
-                "focus": true
-            }
         }
 	],
     "inputs": [

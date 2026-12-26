@@ -1,24 +1,16 @@
 import math
 import os
 import collections
-import sys
 import unittest
 
 
 class BaseTestCase(unittest.TestCase):
     def __init__(self, *args, **kwargs):
         super(BaseTestCase, self).__init__(*args, **kwargs)
-        self.blender_addons = list(filter(None, os.environ.get('BLENDER_ADDONS', '').split(',')))
         self.file_name = None
 
-        self.test_environment = os.environ.get('TEST_ENVIRONMENT')
-        self.test_folder = os.environ.get('HOST_TEST_FOLDER')
-        self.repo_folder = os.environ.get('HOST_REPO_FOLDER')
-        sys.path.append(os.path.join(self.repo_folder, 'src', 'addons'))
-        if self.test_environment:
-            self.test_folder = os.environ.get('CONTAINER_TEST_FOLDER')
-            self.repo_folder = os.environ.get('CONTAINER_REPO_FOLDER')
-            sys.path.append(f'{self.repo_folder}/src/addons')
+        # `run_integration.py` sets this to a copy of the test files
+        self.test_folder = os.environ['TEST_FOLDER']
 
         import send2ue
         self.send2ue = send2ue
@@ -37,11 +29,7 @@ class BaseTestCase(unittest.TestCase):
         else:
             self.blender.open_default()
 
-        if os.environ.get('TEST_ENVIRONMENT'):
-            self.blender.send2ue_setup_project()
-        else:
-            for addon_name in self.blender_addons:
-                self.blender.register_addon(addon_name)
+        self.blender.send2ue_setup_project()
 
         self.blender.set_addon_property('scene', 'send2ue', 'active_settings_template', 'default.json')
 
@@ -136,10 +124,6 @@ class BaseSend2ueTestCaseCore(BaseTestCase):
 
     def set_extension_repo(self, path):
         self.log(f'Setting the addon extension repo to "{path}"')
-
-        # make the path a linux path if in the test environment
-        if self.test_environment:
-            path = os.path.normpath(path).replace(os.path.sep, '/')
 
         self.blender.add_extension_repo(path)
         self.blender.run_addon_operator(self.addon_name, 'reload_extensions')
@@ -242,10 +226,6 @@ class BaseSend2ueTestCaseCore(BaseTestCase):
             # check that template loading functions correctly
             self.log(f'Testing loading template "{template_name}"...')
             file_path = os.path.join(self.test_folder, 'test_files', 'send2ue_templates', template_name)
-            # make the path a linux path if in the test environment
-            if self.test_environment:
-                file_path = os.path.normpath(file_path).replace(os.path.sep, '/')
-
             self.blender.run_addon_operator(self.addon_name, 'load_template', None, {'filepath': file_path})
             self.blender.set_addon_property('scene', self.addon_name, 'active_settings_template', template_name)
             for name, value in properties.items():
@@ -276,10 +256,6 @@ class BaseSend2ueTestCaseCore(BaseTestCase):
 
             self.log(f'Running import asset operation on FBX file "{asset_file}"...')
             file_path = os.path.join(self.test_folder, 'test_files', 'fbx_files', asset_file)
-
-            # make the path a linux path if in the test environment
-            if self.test_environment:
-                file_path = os.path.normpath(file_path).replace(os.path.sep, '/')
 
             self.blender.run_addon_operator('wm', 'import_asset', [], {'filepath': file_path})
             for object_name in object_names:

@@ -1,21 +1,27 @@
+# systems and editors
 .DS_Store
 .idea
-.temp
-.cache
-*.pyc
-*.log
 *~
 *.swp
-/venv/*
-release/*
-venv
-.env
+
+# Python
+*.pyc
 .venv
 .*-venv
-results
+venv
+.env
+
+# caches, logs and builds
+.cache
+.pytest_cache
+.ruff_cache
+.temp
+*.log
+dist
 release
-site
 scratches
+
+# written by the tests
 tests/test_files/data
 tests/test_files/unreal_projects/**/DefaultInput.ini
 tests/test_files/blender_files/textures

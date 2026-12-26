@@ -3,11 +3,7 @@ import sys
 import unreal
 from pathlib import Path
 
-REPO_ROOT = os.environ.get('CONTAINER_REPO_FOLDER')
-if REPO_ROOT:
-    REPO_ROOT = Path(REPO_ROOT)
-else:
-    REPO_ROOT = Path(__file__).parent.parent.parent.parent
+REPO_ROOT = Path(__file__).parent.parent.parent.parent
 
 debug = os.environ.get('UNREAL_DEBUGGING_ON', 'no').lower() == 'yes'
 
@@ -20,10 +16,7 @@ if debug:
 
         port = int(os.environ.get('UNREAL_DEBUG_PORT', 5679))
         debugpy.configure(python=os.environ.get('UNREAL_PYTHON_EXE', str(python_exe_path)))
-        if os.environ.get('TEST_ENVIRONMENT'):
-            debugpy.listen(('0.0.0.0', port))
-        else:
-            debugpy.listen(port)
+        debugpy.listen(port)
 
         unreal.log(f'Waiting for debugger to attach on port {port}...') # type: ignore
         debugpy.wait_for_client()

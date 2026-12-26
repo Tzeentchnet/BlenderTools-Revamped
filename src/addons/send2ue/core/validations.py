@@ -331,13 +331,14 @@ class ValidationManager:
         """
         if self.properties.validate_project_settings and self.is_importing_grooms():
             required_project_settings = {
-                'Support Compute Skin Cache': {
+                'Skin Cache Shader Support': {
                     'setting_name': 'r.SkinCache.CompileShaders',
                     'section_name': '/Script/Engine.RendererSettings',
                     'config_file_name': 'DefaultEngine',
-                    'expected_value': ['true', '1'],
-                    'expected_value_dscp': 'ON',
-                    'setting_location': 'Project Settings > Engine > Rendering > Optimizations'
+                    # 1 is inline and skin cache shaders, 2 is skin cache shaders only. Older projects have a boolean
+                    'expected_value': ['true', '1', '2'],
+                    'expected_value_dscp': 'Inline and Skin Cache Shaders',
+                    'setting_location': 'Project Settings > Engine > Rendering > Skinning'
                 }
             }
             for setting, properties in required_project_settings.items():

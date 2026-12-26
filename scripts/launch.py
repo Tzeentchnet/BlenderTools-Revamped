@@ -18,6 +18,18 @@ RESOURCES_FOLDER = REPO_FOLDER / 'scripts' / 'resources'
 UNREAL_PROJECT = REPO_FOLDER / 'tests' / 'test_files' / 'unreal_projects' / 'test01' / 'test01.uproject'
 
 
+def load_environment_file(file_path):
+    """
+    Adds the variables from a `.env` file, without replacing the ones that are already set.
+    """
+    if not file_path.exists():
+        return
+    for line in file_path.read_text(encoding='utf-8').splitlines():
+        name, separator, value = line.partition('=')
+        if separator and not name.strip().startswith('#'):
+            os.environ.setdefault(name.strip(), value.strip().strip('"\''))
+
+
 def get_python_version(app, version):
     """
     Gets the version of Python that is inside the application. Only packages for the same version work in it.
@@ -72,11 +84,7 @@ def main():
     parser.add_argument('--debug', nargs='?', const='yes', default='no', choices=['yes', 'no'])
     options = parser.parse_args()
 
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(REPO_FOLDER / '.env')
-    except ImportError:
-        pass
+    load_environment_file(REPO_FOLDER / '.env')
 
     python_paths = []
     if options.debug == 'yes':

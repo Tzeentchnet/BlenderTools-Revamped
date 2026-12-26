@@ -2,7 +2,6 @@ import inspect
 
 from .exceptions import (
     InvalidClassMethod,
-    InvalidTestCasePort,
     InvalidKeyWordParameters,
     UnsupportedArgumentType,
     FileNotSavedOnDisk,
@@ -46,26 +45,6 @@ def validate_arguments(function, args):
 
         if type(arg) not in supported_types:
             raise UnsupportedArgumentType(function, arg, supported_types, line_link=line_link)
-
-
-def validate_test_case_class(cls):
-    """
-    This is use to validate a subclass of RPCTestCase. While building your test
-    suite you can call this method on each class preemptively to validate that it
-    was defined correctly.
-
-    :param RPCTestCase cls: A class.
-    :param str file_path: Optionally, a file path to the test case can be passed to give
-    further context into where the error is occurring.
-    """
-    line_link = get_line_link(cls)
-    if not cls.__dict__.get('port'):
-        raise InvalidTestCasePort(cls, line_link=line_link)
-
-    for attribute, method in cls.__dict__.items():
-        if callable(method) and not isinstance(method, staticmethod):
-            if method.__name__.startswith('test'):
-                raise InvalidClassMethod(cls, method, line_link=line_link)
 
 
 def validate_class_method(cls, method):

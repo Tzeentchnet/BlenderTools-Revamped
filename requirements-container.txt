@@ -1,4 +1,0 @@
--r requirements.txt
-
-# Optional dependency for Docker-backed integration tests.
-docker==7.1.0

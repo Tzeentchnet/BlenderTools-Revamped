@@ -10,19 +10,11 @@ except ModuleNotFoundError:
     pass
 
 DEFAULT_IMPORTS = ['import bpy']
-REMAP_PAIRS = []
 BLENDER_PORT = int(os.environ.get('BLENDER_PORT', 9997))
-
-# use different remap pairs when inside a container
-if os.environ.get('TEST_ENVIRONMENT'):
-    BLENDER_PORT = int(os.environ.get('BLENDER_PORT', 8997))
-    REMAP_PAIRS = [(os.environ.get('HOST_REPO_FOLDER'), os.environ.get('CONTAINER_REPO_FOLDER'))]
-
 
 logging.basicConfig(level=logging.DEBUG, format='%(message)s')
 remote_blender_decorator = rpc.factory.remote_call(
     port=BLENDER_PORT,
-    remap_pairs=REMAP_PAIRS,
     default_imports=DEFAULT_IMPORTS
 )
 
@@ -54,12 +46,6 @@ class BlenderRemoteCalls:
     @staticmethod
     def path_exists(file_path):
         return os.path.exists(file_path)
-
-    @staticmethod
-    def register_addon(addon_name):
-        addon = importlib.import_module(addon_name)
-        importlib.reload(addon)
-        addon.register()
 
     @staticmethod
     def send2ue_setup_project():

@@ -35,10 +35,9 @@ class ToolInfo(Enum):
     NAME = 'send2ue'
     APP = 'blender'
     LABEL = 'Send to Unreal'
-    DOCUMENTATION = 'https://poly-hammer.github.io/BlenderTools/send2ue'
+    DOCUMENTATION = 'https://github.com/Tzeentchnet/BlenderTools/tree/main/docs/send2ue'
     EXPORT_COLLECTION = 'Export'
     COLLECTION_NAMES = [EXPORT_COLLECTION]
-    TEMPLATE_VERSION = 1
     FCURVE_FILE = '{file_path}_custom_property_fcurves.json'
     EXECUTION_QUEUE = 'send2ue_execution_queue'
     RESOURCE_FOLDER = os.path.join(os.path.dirname(__file__), 'resources')
@@ -53,8 +52,6 @@ class Template:
 
 class Extensions:
     NAME = 'extensions'
-    DRAW_NAMESPACE = f'{ToolInfo.NAME.value}_{NAME}_'
-    DRAW_TABS = ['draw_export', 'draw_import', 'draw_validations']
     FOLDER = os.path.join(ToolInfo.RESOURCE_FOLDER.value, NAME)
 
 

@@ -14,7 +14,7 @@ Create a title with the addon name first, for example `Send to Unreal - static m
 ## Compatibility Issue
 
 * **Addon:** Send to Unreal or UE to Rigify
-* **Workflow:** Example: Pipeline > Export > Send to Unreal
+* **Workflow:** Example: Pipeline > Export > Push Assets
 * **Steps to Reproduce:**
 * **Expected Result:**
 * **Actual Result:**

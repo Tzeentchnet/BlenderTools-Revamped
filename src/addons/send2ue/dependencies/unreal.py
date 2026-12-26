@@ -16,10 +16,6 @@ except ModuleNotFoundError:
 
 UNREAL_PORT = int(os.environ.get('UNREAL_PORT', 9998))
 
-# use a different remap pairs when inside a container
-if os.environ.get('TEST_ENVIRONMENT'):
-    UNREAL_PORT = int(os.environ.get('UNREAL_PORT', 8998))
-
 # how many times, and how often in seconds, to look for an open editor
 CONNECTION_ATTEMPTS = 50
 CONNECTION_INTERVAL = 0.1
@@ -174,6 +170,7 @@ def bootstrap_unreal_with_rpc_server():
     """
     Bootstraps the running unreal editor with the unreal rpc server if it doesn't already exist.
     """
+    # the integration tests start the server themselves
     if not os.environ.get('TEST_ENVIRONMENT'):
         if not is_connected():
             import bpy
