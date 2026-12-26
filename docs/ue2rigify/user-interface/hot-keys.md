@@ -7,14 +7,16 @@ layout: default
 ### ALT+1
 In the 3D view while in ‘FK to Source’ and ‘Source to Deform’ mode, this activates a pie menu with these options:
 
-  * **Link Selected Bones**
+  * **Nodes From Selected Bones**
   
     Create nodes that will have sockets with names of the selected bones
 
 
-  * **Nodes from Selected Bones**
+  * **Link Selected Bones**
   
     Create a pair of linked nodes from the selected bones
+
+In other modes, the keys keep the function that they have in Blender.
 
 
 ### SHIFT+A

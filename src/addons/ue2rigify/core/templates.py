@@ -1,496 +1,443 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+"""
+Reads and writes the rig templates.
 
+The templates that come with the add-on are never changed. When one of them is edited, a copy is made in the folder of
+the user, which is used from then on.
+"""
+
+import json
 import os
 import re
-import bpy
-import json
 import shutil
-from mathutils import Color, Euler, Matrix, Quaternion, Vector
+import tempfile
+import zipfile
+import zlib
+from pathlib import Path
 
-from ..constants import Template, Modes, Rigify
-from . import scene
-from . import utilities
-from ..settings.tool_tips import *
+import bpy
 
-_result_reference_get_starter_metarig_templates = []
-_result_reference_populate_templates_dropdown = []
-_result_reference_get_modes = []
-_result_reference_get_rig_templates = []
+from .. import __package__ as base_package
+from ..constants import Modes, NODE_MODES, Template, ToolInfo
+from ..settings import tool_tips
+
+# the only files that belong to a template
+TEMPLATE_FILES = [
+    Template.METARIG_FILE,
+    Template.METADATA_FILE,
+    *(f'{mode.lower()}_{kind}.json' for mode in NODE_MODES for kind in ('nodes', 'links'))
+]
+MIGRATED_FILE = '.migrated'
+
+STARTER_METARIGS = {
+    'armature_human_metarig_add': 'Human',
+    'armature_basic_human_metarig_add': 'Basic Human',
+    'armature_basic_quadruped_metarig_add': 'Basic Quadruped',
+    'armature_bird_metarig_add': 'Bird',
+    'armature_cat_metarig_add': 'Cat',
+    'armature_horse_metarig_add': 'Horse',
+    'armature_shark_metarig_add': 'Shark',
+    'armature_wolf_metarig_add': 'Wolf'
+}
+
+# Blender doesn't keep the strings of dynamic enum items, so a reference is needed for as long as they are shown
+_enum_items = {}
 
 
-def copy_default_templates():
+class TemplateError(Exception):
     """
-    Copies the default addon templates to the user location.
+    Raised when a template can't be used.
     """
-    sub_folder = 'b3_6' if bpy.app.version[0] < 4 else 'b4_0'
-    template_location = os.path.join(os.path.dirname(__file__), os.path.pardir, 'resources', 'rig_templates', sub_folder)
-
-    shutil.copytree(template_location, utilities.get_rig_template_path(), dirs_exist_ok=True)
 
 
-def get_saved_node_data(properties):
+# ---------------- folders ----------------
+def get_user_folder():
     """
-    This function reads from disk a list of dictionaries that are saved node attributes.
+    Gets the folder with the templates of the user.
 
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :return list: A list of dictionaries that contain node attributes.
+    :return Path: The folder, which doesn't have to exist.
     """
-    if os.path.exists(properties.saved_node_data):
-        saved_node_data_file = open(properties.saved_node_data)
-        saved_node_data = json.load(saved_node_data_file)
-        saved_node_data_file.close()
-        return saved_node_data
-    else:
-        return None
+    addon = bpy.context.preferences.addons.get(base_package)
+    custom_folder = getattr(addon and addon.preferences, 'custom_rig_template_path', '')
+    if custom_folder:
+        return Path(bpy.path.abspath(custom_folder))
+
+    try:
+        return Path(bpy.utils.extension_path_user(base_package, path='rig_templates'))
+    except ValueError:
+        # the add-on isn't installed as an extension
+        return Path(bpy.utils.user_resource('CONFIG'), ToolInfo.NAME.value, 'rig_templates')
 
 
-def get_saved_links_data(properties, reverse=False):
+def get_template_names(folder):
     """
-    Gets from disk a list of dictionaries that are saved link attributes.
+    Gets the names of the templates in a folder.
 
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :param bool reverse: If true it flips the from and to nodes and sockets
-    :return list: A list of dictionaries that contains link attributes.
+    :param Path folder: A folder.
+    :return list[str]: The sorted names.
     """
-    if os.path.exists(properties.saved_links_data):
-        with open(properties.saved_links_data) as saved_links_file:
-            saved_links_data = json.load(saved_links_file)
-
-        if reverse:
-            reversed_saved_links_data = []
-            for socket_link in saved_links_data:
-                reversed_socket_link = {
-                    'from_node': socket_link['to_node'],
-                    'to_node': socket_link['from_node'],
-                    'to_socket': socket_link['from_socket'],
-                    'from_socket': socket_link['to_socket']
-                }
-                reversed_saved_links_data.append(reversed_socket_link)
-
-            saved_links_data = reversed_saved_links_data
-
-        return saved_links_data
-    else:
+    try:
+        return sorted(path.name for path in Path(folder).iterdir() if path.is_dir() and not path.name.startswith('.'))
+    except OSError:
         return []
 
 
-def get_saved_constraints_data(mode, properties):
+def find_template(name):
     """
-    This function reads from disk a list of dictionaries that are saved constraints on the rig.
+    Finds a template, no matter the case of its name, because that makes no difference on most file systems.
 
-    :param str mode: The mode to get the saved constraints from.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :param str name: The name of a template.
+    :return str: The name as it is on disk, or None if there is no such template.
     """
-    saved_constraints_data = {}
-    constraints_path = get_template_file_path(f'{mode.lower()}_constraints.json', properties)
-    if os.path.exists(constraints_path):
-        saved_constraints_file = open(constraints_path)
-        saved_constraints_data = json.load(saved_constraints_file)
-        saved_constraints_file.close()
-
-    return saved_constraints_data
+    for existing_name in get_template_names(Template.BUNDLED_FOLDER) + get_template_names(get_user_folder()):
+        if existing_name.lower() == name.lower():
+            return existing_name
 
 
-def get_constraints_data(rig_object):
+def is_bundled(name):
     """
-    This function reads the constraints on the bones of the given rig object.
+    Checks if a template comes with the add-on.
 
-    :param object rig_object: An object of type rig.
-    :return dict: A dictionary of constraint attributes and values.
+    :param str name: The name of a template.
+    :return bool: Whether the template is a part of the add-on.
     """
-    constraints_data = {}
-    if rig_object:
-
-        for bone in rig_object.pose.bones:
-            constraints_data[bone.name] = []
-            for constraint in bone.constraints:
-
-                constraint_attributes = {}
-                # save all the constraint attributes
-                for attribute in dir(constraint):
-                    value = getattr(constraint, attribute)
-                    if value is not None and not attribute.startswith('__'):
-                        # save all the basic types
-                        if type(value) in [str, bool, int, float]:
-                            constraint_attributes[attribute] = value
-
-                        # save all the mathutils data types in a format that json excepts
-                        if type(value) in [Color, Euler, Quaternion, Vector]:
-                            constraint_attributes[attribute] = utilities.get_array_data(value)
-
-                        # save objects as their name values
-                        if type(value) == bpy.types.Object:
-                            constraint_attributes[attribute] = value.name
-
-                        # save a property collection into json
-                        if type(value) == bpy.types.bpy_prop_collection:
-                            constraint_attributes[attribute] = utilities.get_property_collections_data(value)
-
-                        # save all the matrix data types into a format that json excepts
-                        if type(value) == Matrix:
-                            constraint_attributes[attribute] = utilities.get_matrix_data(value)
-
-                constraints_data[bone.name].append(constraint_attributes)
-
-    return constraints_data
+    return name in get_template_names(Template.BUNDLED_FOLDER)
 
 
-def get_metarig_data(properties):
+def is_edited(name):
     """
-    This function encodes the metarig object to a python string.
+    Checks if the user has their own version of a template.
 
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :return object: A blender text object.
+    :param str name: The name of a template.
+    :return bool: Whether the template is in the folder of the user.
     """
-    metarig_object = bpy.data.objects.get(Rigify.META_RIG_NAME)
-    if metarig_object:
-        utilities.operator_on_object_in_mode(
-            lambda: bpy.ops.armature.rigify_encode_metarig(),
-            metarig_object,
-            'EDIT'
-        )
-        metarig_text_object = bpy.data.texts.get(os.path.basename(properties.saved_metarig_data))
-
-        if metarig_text_object:
-            return metarig_text_object.as_string()
-
-    return None
+    return name in get_template_names(get_user_folder())
 
 
-def get_starter_metarig_templates(self=None, context=None):
+def get_file_path(name, file_name):
     """
-    This function gets the enumeration for the starter metarig template selection.
+    Gets the path to read a file of a template from.
 
-    :param object self: This is a reference to the class this functions in appended to.
-    :param object context: The context of the object this function is appended to.
-    :return list: A list of tuples that define the starter metarig template enumeration.
+    :param str name: The name of a template.
+    :param str file_name: The name of the file.
+    :return Path: The path, which doesn't have to exist.
     """
-    icon = 'OUTLINER_OB_ARMATURE'
-    return [
-        ('bpy.ops.object.armature_human_metarig_add()', 'Human', starter_metarig_tool_tip, icon, 0),
-        ('bpy.ops.object.armature_basic_human_metarig_add()', 'Basic Human', starter_metarig_tool_tip, icon, 1),
-        ('bpy.ops.object.armature_basic_quadruped_metarig_add()', 'Basic Quadruped', starter_metarig_tool_tip, icon, 2),
-        ('bpy.ops.object.armature_bird_metarig_add()', 'Bird', starter_metarig_tool_tip, icon, 3),
-        ('bpy.ops.object.armature_cat_metarig_add()', 'Cat', starter_metarig_tool_tip, icon, 4),
-        ('bpy.ops.object.armature_horse_metarig_add()', 'Horse', starter_metarig_tool_tip, icon, 5),
-        ('bpy.ops.object.armature_shark_metarig_add()', 'Shark', starter_metarig_tool_tip, icon, 6),
-        ('bpy.ops.object.armature_wolf_metarig_add()', 'Wolf', starter_metarig_tool_tip, icon, 7),
-    ] + get_rig_templates(index_offset=8)
+    folder = get_user_folder() / name
+    if not folder.is_dir() and is_bundled(name):
+        folder = Path(Template.BUNDLED_FOLDER) / name
+    return folder / file_name
 
 
-def get_rig_templates(self=None, context=None, index_offset=0):
+def write_file(name, file_name, text):
     """
-    Gets the enumeration for the rig template selection.
+    Writes a file of a template, if its content is different.
 
-    :param object self: This is a reference to the class this functions in appended to.
-    :param object context: The context of the object this function is appended to.
-    :param int index_offset: How much to offset the index by.
-    :return list: A list of tuples that define the rig template enumeration.
+    :param str name: The name of a template.
+    :param str file_name: The name of the file.
+    :param str text: The new content.
     """
-    rig_templates = []
-    rig_template_directories = next(os.walk(utilities.get_rig_template_path()))[1]
+    current_path = get_file_path(name, file_name)
+    if current_path.is_file() and current_path.read_text(encoding='utf-8') == text:
+        return
 
-    # ensure that the male and female template are first
-    rig_templates.append((
-        Template.DEFAULT_MALE_TEMPLATE,
-        utilities.set_to_title(Template.DEFAULT_MALE_TEMPLATE),
-        template_tool_tip.format(template_name=utilities.set_to_title(Template.DEFAULT_MALE_TEMPLATE)),
-        'OUTLINER_OB_ARMATURE',
-        index_offset
-    ))
+    folder = get_user_folder() / name
+    if not folder.is_dir() and is_bundled(name):
+        copy_template(Path(Template.BUNDLED_FOLDER) / name, folder)
+    folder.mkdir(parents=True, exist_ok=True)
 
-    rig_templates.append((
-        Template.DEFAULT_FEMALE_TEMPLATE,
-        utilities.set_to_title(Template.DEFAULT_FEMALE_TEMPLATE),
-        template_tool_tip.format(template_name=utilities.set_to_title(Template.DEFAULT_FEMALE_TEMPLATE)),
-        'OUTLINER_OB_ARMATURE',
-        1 + index_offset
-    ))
-
-    # remove from rig_template_directories
-    rig_template_directories.remove(Template.DEFAULT_MALE_TEMPLATE)
-    rig_template_directories.remove(Template.DEFAULT_FEMALE_TEMPLATE)
-
-    # enumerate remaining templates with an offset of 2
-    for index, rig_template in enumerate(rig_template_directories, 2):
-        if rig_template not in [Template.DEFAULT_MALE_TEMPLATE, Template.DEFAULT_FEMALE_TEMPLATE]:
-            rig_templates.append((
-                rig_template,
-                utilities.set_to_title(rig_template),
-                template_tool_tip.format(template_name=utilities.set_to_title(rig_template)),
-                'OUTLINER_OB_ARMATURE',
-                index + index_offset
-            ))
-    return rig_templates
+    # a crash halfway through must not leave a broken file behind
+    temporary_path = folder / f'{file_name}.{os.getpid()}.tmp'
+    temporary_path.write_text(text, encoding='utf-8', newline='\n')
+    os.replace(temporary_path, folder / file_name)
 
 
-def get_template_file_path(template_file_name, properties):
+def copy_template(source_folder, target_folder):
     """
-    Get the the full path to a template file based on the provided template file name.
+    Copies the files of a template.
 
-    :param str template_file_name: The name of the template file.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :return str: The full path to a template file.
+    :param Path source_folder: The template to copy.
+    :param Path target_folder: The new folder of the template.
     """
-    template_name = properties.selected_rig_template
-
-    # assign the new template name
-    if properties.selected_rig_template == 'create_new':
-        template_name = re.sub(r'\W+', '_', properties.new_template_name).lower()
-
-    return os.path.join(
-        utilities.get_rig_template_path(),
-        template_name,
-        template_file_name
-    )
+    Path(target_folder).mkdir(parents=True, exist_ok=True)
+    for file_name in TEMPLATE_FILES:
+        source_path = Path(source_folder) / file_name
+        if source_path.is_file():
+            shutil.copyfile(source_path, Path(target_folder) / file_name)
 
 
-def set_template_files(properties, mode_override=None):
+def migrate_templates():
     """
-    Sets the correct template file paths based on the mode the addon is in.
-
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :param str mode_override: This is an optional parameter that can be used to override the addon's current mode to
-    get the desired template path.
+    Copies the templates that were made with older versions, which kept them in the temp folder of the operating system
+    and in a folder for the Blender version. The original files are left in place.
     """
-    mode = properties.previous_mode.lower()
+    user_folder = get_user_folder()
+    if (user_folder / MIGRATED_FILE).exists():
+        return
 
-    if mode_override:
-        mode = mode_override.lower()
+    legacy_folders = [
+        user_folder / 'b4_0',
+        Path(tempfile.gettempdir(), ToolInfo.NAME.value, 'resources', 'rig_templates', 'b4_0')
+    ]
+    try:
+        for legacy_folder in legacy_folders:
+            for name in get_template_names(legacy_folder):
+                # older versions reset the templates of the add-on every time, so these can't have any changes
+                if (legacy_folder / name / Template.METARIG_FILE).is_file() and not find_template(name):
+                    copy_template(legacy_folder / name, user_folder / name)
 
-    properties.saved_metarig_data = get_template_file_path(f'{Rigify.META_RIG_NAME}.py', properties)
-    properties.saved_links_data = get_template_file_path(f'{mode}_links.json', properties)
-    properties.saved_node_data = get_template_file_path(f'{mode}_nodes.json', properties)
+        user_folder.mkdir(parents=True, exist_ok=True)
+        (user_folder / MIGRATED_FILE).touch()
+    except OSError as error:
+        print(f'UE to Rigify could not copy the templates of an older version: {error}')
 
 
-def set_template(self=None, context=None):
+# ---------------- content ----------------
+def read_json(name, file_name, default=None):
     """
-    Called every time a new template is selected. If create new is selected it switch to edit metarig
-    mode, but if anything else is selected it defaults to source mode.
+    Reads a data file of a template.
 
-    :param object self: This is a reference to the class this functions in appended to.
-    :param object context: The context of the object this function is appended to.
+    :param str name: The name of a template.
+    :param str file_name: The name of the file.
+    :param default: What to return if the template doesn't have the file.
     """
-    properties = getattr(bpy.context.scene, 'ue2rigify', None)
-    if properties:
-        if properties.selected_rig_template == 'create_new':
-            properties.selected_mode = Modes.METARIG.name
-        else:
-            properties.selected_mode = Modes.SOURCE.name
+    file_path = get_file_path(name, file_name)
+    if not file_path.is_file():
+        return default
+    try:
+        return json.loads(file_path.read_text(encoding='utf-8'))
+    except ValueError as error:
+        raise TemplateError(f'"{file_path}" is not a valid file: {error}') from error
 
 
-def remove_template_folder(properties, template):
+def write_json(name, file_name, data):
     """
-    Removes the active template from the addon's rig templates folder.
+    Writes a data file of a template.
 
-    :param str template: The name of the template to delete.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :param str name: The name of a template.
+    :param str file_name: The name of the file.
+    :param data: The data to write.
     """
-    # switch back to source mode
-    properties.selected_mode = Modes.SOURCE.name
-
-    # delete the selected rig template folder
-    selected_template_path = os.path.join(utilities.get_rig_template_path(), template)
-
-    import logging
-    logging.info(selected_template_path)
-    shutil.rmtree(selected_template_path, ignore_errors=True)
-
-    # set the selected rig template to the default
-    properties.selected_rig_template = Template.DEFAULT_MALE_TEMPLATE
+    write_file(name, file_name, json.dumps(data, indent=1))
 
 
-def create_template_folder(template_name, properties):
+def get_links(name, mode, reverse=False):
     """
-    This function creates a new template folder in the addon's rig templates folder.
+    Gets the links between the bones.
 
-    :param str template_name: The name of the template folder to create.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :param str name: The name of a template.
+    :param str mode: The mode that the links are made in.
+    :param bool reverse: Whether to swap both sides of the links.
+    :return list[dict]: The links, with the keys `from_node`, `from_socket`, `to_node` and `to_socket`.
     """
-    # remove non alpha numeric characters
-    template_name = parse_template_name(template_name)
-
-    # create the template folder
-    template_path = os.path.join(utilities.get_rig_template_path(), template_name)
-    if not os.path.exists(template_path):
-        os.makedirs(template_path, exist_ok=True)
-
-    # keep checking the os file system till the new folder exists
-    while not os.path.exists(template_path):
-        pass
-
-    return template_path
+    links = read_json(name, f'{mode.lower()}_links.json', [])
+    if reverse:
+        return [{
+            'from_node': link['to_node'],
+            'from_socket': link['to_socket'],
+            'to_node': link['from_node'],
+            'to_socket': link['from_socket']
+        } for link in links]
+    return links
 
 
-def populate_templates_dropdown(self=None, context=None):
+def get_nodes(name, mode):
     """
-    This function is called every time a the template dropdown is interacted with. It lists all the templates in the
-    rig_templates folder.
+    Gets the nodes.
 
-    :param object self: This is a reference to the class this functions in appended to.
-    :param object context: The context of the object this function is appended to.
+    :param str name: The name of a template.
+    :param str mode: The mode that the nodes are made in.
+    :return list[dict]: The attributes of the nodes.
     """
-    rig_templates = get_rig_templates()
-    rig_templates.append(('create_new', 'Create New', create_template_tool_tip, 'ADD', len(rig_templates)))
-    return rig_templates
+    return read_json(name, f'{mode.lower()}_nodes.json', [])
 
 
-def load_template_file_data(file_name, properties):
+def save_nodes_and_links(name, mode, nodes, links):
     """
-    Loads the data from the given template file.
+    Saves the nodes and the links between them.
 
-    :param str file_name: The name of the template file.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :returns: The template file data.
-    :rtype: dict
+    :param str name: The name of a template.
+    :param str mode: The mode that the nodes are made in.
+    :param list[dict] nodes: The attributes of the nodes.
+    :param list[dict] links: The links.
     """
-    file_path = get_template_file_path(file_name, properties)
-
-    if os.path.exists(file_path):
-        with open(file_path, 'r') as data_file:
-            return json.load(data_file)
-    else:
-        return {}
+    write_json(name, f'{mode.lower()}_nodes.json', nodes)
+    write_json(name, f'{mode.lower()}_links.json', links)
 
 
-def save_text_file(data, file_path):
+# ---------------- managing templates ----------------
+def parse_template_name(name):
     """
-    This function saves text data to a file provided a full file path.
+    Gets a name that can be used for a folder.
 
-    :param str data: A text string.
-    :param str file_path: The full file path to where the file will be saved.
+    :param str name: Any text.
+    :return str: The name of a template.
     """
-    if '.py' in os.path.basename(file_path):
-        os.makedirs(os.path.dirname(file_path), exist_ok=True)
-        with open(file_path, 'w+') as file:
-            file.write(data)
+    return re.sub(r'\W+', '_', name.strip()).strip('_').lower()
 
 
-def save_json_file(data, file_path):
+def get_name_error(name):
     """
-    This function saves json data to a file provided a full file path.
+    Checks if a new template can have this name.
 
-    :param dict data: A dictionary to be saved as json.
-    :param str file_path: The full file path to where the file will be saved.
+    :param str name: The name that the user entered.
+    :return str: What is wrong with the name, or an empty string.
     """
-    if '.json' in os.path.basename(file_path):
-        os.makedirs(os.path.dirname(file_path), exist_ok=True)
-        with open(file_path, 'w+') as file:
-            json.dump(data, file, indent=1)
+    template_name = parse_template_name(name)
+    if not template_name:
+        return 'Give the new template a name'
+    if template_name == Template.CREATE_NEW or find_template(template_name):
+        return f'There already is a template named "{template_name}"'
+    return ''
 
 
-def save_constraints(constraints_data, properties):
+def remove_template(name):
     """
-    This function writes the given rig objects constraints to a file on disk.
+    Removes a template of the user. A template of the add-on goes back to its original state.
 
-    :param dict constraints_data: A dictionary of saved rig constraints.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :param str name: The name of a template.
     """
-    saved_constraints_path = get_template_file_path(f'{properties.previous_mode.lower()}_constraints.json', properties)
-    save_json_file(constraints_data, saved_constraints_path)
+    if not is_edited(name):
+        raise TemplateError(f'There is no template named "{name}" that can be removed')
+    shutil.rmtree(get_user_folder() / name)
 
 
-# TODO move to a shared location and define as a generic zip import
-def import_zip(zip_file_path, properties):
+def export_template(name, file_path):
     """
-    This function gets a zip folder and unpacks it into the rig templates folder.
+    Saves a template to a zip file.
 
-    :param str zip_file_path: The full file path to where the zip file is located.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :param str name: The name of a template.
+    :param str file_path: The path of the zip file.
     """
-    # get the template name and path from the zip file
-    template_name = os.path.basename(zip_file_path).replace('.zip', '').lower()
-    template_folder_path = os.path.join(utilities.get_rig_template_path(), template_name)
+    file_path = Path(file_path).with_suffix('.zip')
+    with zipfile.ZipFile(file_path, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+        for file_name in TEMPLATE_FILES:
+            template_path = get_file_path(name, file_name)
+            if template_path.is_file():
+                zip_file.write(template_path, file_name)
 
-    # create the template folder
-    create_template_folder(template_name, properties)
 
-    # unpack the zip file into the new template folder
-    shutil.unpack_archive(zip_file_path, template_folder_path, 'zip')
-
-    # select new template
-    properties.selected_rig_template = parse_template_name(template_name)
-
-# TODO move to a shared location and define as a generic zip export
-def export_zip(zip_file_path, properties):
+def import_template(file_path):
     """
-    This function packs the selected export template into a zip folder, and saves it to the provided path on disk.
+    Adds a template from a zip file.
 
-    :param str zip_file_path: The full file path to where the zip file will be saved on disk.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :param str file_path: The path of the zip file.
+    :return str: The name of the new template.
     """
-    # remove .zip extension if it exists
-    no_extension_file_path = zip_file_path.replace('.zip', '')
+    file_path = Path(file_path)
+    base_name = parse_template_name(file_path.stem)
+    if not base_name:
+        raise TemplateError(f'"{file_path.name}" can not be used as the name of a template')
 
-    # zip up the folder and save it to the given path
-    template_folder_path = os.path.join(utilities.get_rig_template_path(), properties.selected_export_template)
-    shutil.make_archive(no_extension_file_path, 'zip', template_folder_path)
+    try:
+        with zipfile.ZipFile(file_path) as zip_file:
+            # only read the known files, so nothing else ends up on the disk. They can be in a folder with the name of
+            # the template
+            files = {}
+            for zip_info in zip_file.infolist():
+                file_name = zip_info.filename.split('/')[-1]
+                if file_name in TEMPLATE_FILES and zip_info.filename.count('/') < 2 and file_name not in files:
+                    files[file_name] = zip_file.read(zip_info).decode('utf-8')
+    except (OSError, UnicodeDecodeError, zipfile.BadZipFile) as error:
+        raise TemplateError(f'"{file_path}" could not be read: {error}') from error
 
-#
-# Dynamic EnumProperty item list workaround:
-# https://docs.blender.org/api/current/bpy.props.html?highlight=bpy%20props%20enumproperty#bpy.props.EnumProperty
-#
-#   There is a known bug with using a callback, Python must keep a reference to
-#   the strings returned by the callback or Blender will misbehave or even crash.
-#   For more information, see:
-#
+    if Template.METARIG_FILE not in files:
+        raise TemplateError(f'"{file_path.name}" is not a rig template, because it has no {Template.METARIG_FILE}')
+
+    # never replace a template that already exists
+    name = base_name
+    number = 1
+    while name == Template.CREATE_NEW or find_template(name):
+        number += 1
+        name = f'{base_name}_{number}'
+
+    for file_name, text in files.items():
+        write_file(name, file_name, text)
+    return name
 
 
-def safe_get_starter_metarig_templates(self, context):
+# ---------------- enum items ----------------
+def get_title(name):
     """
-    EnumProperty safe wrapper for get_starter_metarig_templates.
+    Gets the name to show to the user.
 
-    :param object self: This is a reference to the class this functions in appended to.
-    :param object context: The context of the object this function is appended to.
-    :return list: Result of get_starter_metarig_templates.
+    :param str name: The name of a template.
+    :return str: The title.
     """
-    items = get_starter_metarig_templates()
-    global _result_reference_get_starter_metarig_templates
-    _result_reference_get_starter_metarig_templates = items
+    return ' '.join(word if word.isupper() else word.capitalize() for word in name.split('_'))
+
+
+def get_rig_template_items(self=None, context=None):
+    """
+    Gets the enum items for all templates.
+
+    :return list[tuple]: The enum items.
+    """
+    names = [Template.DEFAULT_MALE_TEMPLATE, Template.DEFAULT_FEMALE_TEMPLATE]
+    for name in get_template_names(Template.BUNDLED_FOLDER) + get_template_names(get_user_folder()):
+        if name not in names and (is_bundled(name) or get_file_path(name, Template.METARIG_FILE).is_file()):
+            names.append(name)
+
+    items = []
+    for index, name in enumerate(names):
+        title = get_title(name)
+        # Blender saves the number, so it can't depend on which other templates there are
+        number = index if index < 2 else 1000 + (zlib.crc32(name.encode()) & 0x3fffffff)
+        tool_tip = tool_tips.template_tool_tip.format(template_name=title)
+        items.append((name, title, tool_tip, 'OUTLINER_OB_ARMATURE', number))
+    _enum_items['rig_templates'] = items
     return items
 
 
-def safe_populate_templates_dropdown(self, context):
+def get_selectable_template_items(self=None, context=None):
     """
-    EnumProperty safe wrapper for populate_templates_dropdown.
+    Gets the enum items for all templates, and the one to create a new template.
 
-    :param object self: This is a reference to the class this functions in appended to.
-    :param object context: The context of the object this function is appended to.
-    :return list: Result of populate_templates_dropdown.
+    :return list[tuple]: The enum items.
     """
-    items = populate_templates_dropdown()
-    global _result_reference_populate_templates_dropdown
-    _result_reference_populate_templates_dropdown = items
+    items = get_rig_template_items() + [
+        (Template.CREATE_NEW, 'Create New', tool_tips.create_template_tool_tip, 'ADD', 2)
+    ]
+    _enum_items['selectable_templates'] = items
     return items
 
 
-def safe_get_modes(self, context):
+def get_starter_metarig_items(self=None, context=None):
     """
-    EnumProperty safe wrapper for scene.get_modes.
+    Gets the enum items for everything that a new metarig can be made from.
 
-    :param object self: This is a reference to the class this functions in appended to.
-    :param object context: The context of the object this function is appended to.
-    :return list: Result of scene.get_modes.
+    :return list[tuple]: The enum items.
     """
-    items = scene.get_modes()
-    global _result_reference_get_modes
-    _result_reference_get_modes = items
+    items = [
+        (identifier, label, tool_tips.starter_metarig_tool_tip, 'OUTLINER_OB_ARMATURE', 100 + index)
+        for index, (identifier, label) in enumerate(STARTER_METARIGS.items())
+    ] + get_rig_template_items()
+    _enum_items['starter_metarigs'] = items
     return items
 
 
-def safe_get_rig_templates(self, context):
+def get_mode_items(self=None, context=None):
     """
-    EnumProperty safe wrapper for get_rig_templates.
+    Gets the enum items for the modes that can be used with the selected template.
 
-    :param object self: This is a reference to the class this functions in appended to.
-    :param object context: The context of the object this function is appended to.
-    :return list: Result of get_rig_templates.
+    :return list[tuple]: The enum items.
     """
-    items = get_rig_templates()
-    global _result_reference_get_rig_templates
-    _result_reference_get_rig_templates = items
+    items = [
+        (Modes.SOURCE.name, Modes.SOURCE.value, tool_tips.source_mode_tool_tip, 'USER', 0),
+        (Modes.METARIG.name, Modes.METARIG.value, tool_tips.metarig_mode_tool_tip, 'CON_ARMATURE', 1),
+        (Modes.FK_TO_SOURCE.name, Modes.FK_TO_SOURCE.value, tool_tips.fk_to_source_mode_tool_tip, 'BACK', 2),
+        (
+            Modes.SOURCE_TO_DEFORM.name,
+            Modes.SOURCE_TO_DEFORM.value,
+            tool_tips.source_to_deform_mode_tool_tip,
+            'FORWARD',
+            3
+        ),
+        (Modes.CONTROL.name, Modes.CONTROL.value, tool_tips.control_mode_tool_tip, 'ARMATURE_DATA', 4)
+    ]
+
+    # the other modes need a metarig
+    properties = self or bpy.context.scene.ue2rigify
+    if not get_file_path(properties.selected_rig_template, Template.METARIG_FILE).is_file():
+        items = items[:2]
+    _enum_items['modes'] = items
     return items
-
-def parse_template_name(template_name):
-    return re.sub(r'\W+', '_', template_name.strip()).lower()
-

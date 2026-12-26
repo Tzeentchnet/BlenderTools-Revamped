@@ -4,8 +4,62 @@ import bpy
 import os
 import shutil
 from send2ue.core import utilities, formatting
-from send2ue.constants import BlenderTypes
+from send2ue.constants import BlenderTypes, UnrealTypes
 from send2ue.core.extension import ExtensionBase
+
+
+def get_mesh_affix(mesh_object, affixes):
+    """
+    Gets the affix for a mesh, which depends on the type of asset that it becomes in unreal.
+
+    :param object mesh_object: A mesh object.
+    :param object affixes: The properties of this extension.
+    :return str: The affix.
+    """
+    if utilities.get_mesh_unreal_type(mesh_object) == UnrealTypes.SKELETAL_MESH:
+        return affixes.skeletal_mesh_name_affix
+    return affixes.static_mesh_name_affix
+
+
+def get_all_actions(rig_object, properties):
+    """
+    Gets the actions of the rig that are exported.
+
+    :param object rig_object: A object of type armature.
+    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :return list: A list of actions, without duplicates.
+    """
+    actions = utilities.get_actions(rig_object, properties.export_all_actions)
+    if rig_object.animation_data and rig_object.animation_data.action:
+        actions.append(rig_object.animation_data.action)
+    return list(dict.fromkeys(actions))
+
+
+def rename_mesh(mesh_object, rename_function, affix, properties):
+    """
+    Renames a mesh together with its collisions, because unreal finds these by the name of the mesh.
+
+    :param object mesh_object: A mesh object.
+    :param callable rename_function: Either the function that appends, or the one that discards the affix.
+    :param str affix: The affix.
+    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    """
+    old_asset_name = utilities.get_asset_name(mesh_object.name, properties)
+    collisions = utilities.get_asset_collisions(old_asset_name, properties)
+
+    old_name = mesh_object.name
+    rename_function(mesh_object, affix)
+    if old_name == mesh_object.name:
+        return
+
+    new_asset_name = utilities.get_asset_name(mesh_object.name, properties)
+    for collision in collisions:
+        # the name consists of the type of collision, the name of the mesh and optionally a number
+        prefix, _, name = collision.name.partition('_')
+        for old, new in [(old_name, mesh_object.name), (old_asset_name, new_asset_name)]:
+            if name.startswith(old):
+                collision.name = f'{prefix}_{new}{name[len(old):]}'
+                break
 
 
 def add_affixes():
@@ -13,52 +67,20 @@ def add_affixes():
     Adds the defined affixes to the objects selected for export.
     """
     properties = bpy.context.scene.send2ue
-    mesh_objects = utilities.get_from_collection(BlenderTypes.MESH)
-    rig_objects = utilities.get_from_collection(BlenderTypes.SKELETON)
-    
-    for mesh_object in mesh_objects:
-        if mesh_object.modifiers:
-            is_armature = False
-            for modifier in mesh_object.modifiers:
-                if modifier.type == 'ARMATURE':
-                    if bool(modifier.object):
-                        is_armature = True
-                        break
-            if is_armature:
-                append_affix(
-                    mesh_object,
-                    properties.extensions.affixes.skeletal_mesh_name_affix
-                )
-            else:
-                append_affix(
-                    mesh_object,
-                    properties.extensions.affixes.static_mesh_name_affix
-                )
-        elif mesh_object.active_shape_key:
-            append_affix(
-                mesh_object,
-                properties.extensions.affixes.skeletal_mesh_name_affix
-            )
-        else:
-            append_affix(mesh_object, properties.extensions.affixes.static_mesh_name_affix)
-        
+    affixes = properties.extensions.affixes
+
+    for mesh_object in utilities.get_from_collection(BlenderTypes.MESH):
+        rename_mesh(mesh_object, append_affix, get_mesh_affix(mesh_object, affixes), properties)
+
         for slot in mesh_object.material_slots:
             if slot.material:
-                append_affix(slot.material, properties.extensions.affixes.material_name_affix)
+                append_affix(slot.material, affixes.material_name_affix)
 
-        texture_images = get_texture_images(mesh_object)
-        for image in texture_images:
-            save_image_filepath(image)
-        rename_all_textures(texture_images, append_affix, properties)
+        rename_textures(get_texture_images(mesh_object), affixes.texture_name_affix)
 
-    for rig_object in rig_objects:
-        actions = utilities.get_actions(rig_object, properties.export_all_actions)
-        if rig_object.animation_data:
-            if rig_object.animation_data.action:
-                actions.append(rig_object.animation_data.action)
-
-        for action in actions:
-            append_affix(action, properties.extensions.affixes.animation_sequence_name_affix)
+    for rig_object in utilities.get_from_collection(BlenderTypes.SKELETON):
+        for action in get_all_actions(rig_object, properties):
+            append_affix(action, affixes.animation_sequence_name_affix)
 
 
 def remove_affixes():
@@ -66,59 +88,54 @@ def remove_affixes():
     Removes the defined affixes from the objects selected for export.
     """
     properties = bpy.context.scene.send2ue
-    mesh_objects = utilities.get_from_collection(BlenderTypes.MESH)
-    rig_objects = utilities.get_from_collection(BlenderTypes.SKELETON)
-    max_strip = 30
+    affixes = properties.extensions.affixes
 
-    for mesh_object in mesh_objects:
-        for i in range(max_strip):
-            old_mesh_object_name = mesh_object.name
-            discard_affix(mesh_object, properties.extensions.affixes.static_mesh_name_affix)
-            discard_affix(mesh_object, properties.extensions.affixes.skeletal_mesh_name_affix)
-            if old_mesh_object_name == mesh_object.name:
-                break
-        
+    for mesh_object in utilities.get_from_collection(BlenderTypes.MESH):
+        # the type of the mesh can have changed since the affix was added
+        for affix in [affixes.static_mesh_name_affix, affixes.skeletal_mesh_name_affix]:
+            rename_mesh(mesh_object, discard_affix, affix, properties)
+
         for slot in mesh_object.material_slots:
-            discard_affix(slot.material, properties.extensions.affixes.material_name_affix)
+            if slot.material:
+                discard_affix(slot.material, affixes.material_name_affix)
 
-        texture_images = get_texture_images(mesh_object)
-        rename_all_textures(texture_images, discard_affix, properties)
+        for image in get_texture_images(mesh_object):
+            discard_affix(image, affixes.texture_name_affix, is_image=True)
 
-    for rig_object in rig_objects:
-        actions = utilities.get_actions(rig_object, properties.export_all_actions)
-        if rig_object.animation_data:
-            if rig_object.animation_data.action:
-                actions.append(rig_object.animation_data.action)
+    for rig_object in utilities.get_from_collection(BlenderTypes.SKELETON):
+        for action in get_all_actions(rig_object, properties):
+            discard_affix(action, affixes.animation_sequence_name_affix)
 
-        for action in actions:
-            discard_affix(action, properties.extensions.affixes.animation_sequence_name_affix)
 
-def save_image_filepath(image):
-    path, filename = os.path.split(image.filepath_from_user())
-    AffixesExtension.images_original_paths.append(path)
+def split_name(name, is_image):
+    """
+    Splits the file extension from the name of an image. Other names can have a dot as well, i.e. `Cube.001`.
+
+    :param str name: The name of a data block.
+    :param bool is_image: Indicates whether the name is that of an image.
+    :return tuple(str, str): The name and the extension.
+    """
+    return os.path.splitext(name) if is_image else (name, '')
+
 
 def append_affix(scene_object, affix, is_image=False):
     """
-    Appends the affix to the object.
+    Appends the affix to the object. Nothing changes if it is already there.
 
     :param object scene_object: A object.
     :param str affix: The affix to either prepend or append, depending on whether it's a prefix or suffix.
     :param bool is_image: Indicates whether the object is an image.
     :return str: The new object name.
     """
-    filename, ext = os.path.splitext(scene_object.name)
-    asset_name = filename if is_image else scene_object.name
+    name, ext = split_name(scene_object.name, is_image)
 
     # Prefix
     if affix.endswith("_"):
-        if scene_object.name.startswith(affix):
-            return  # Do not add prefix when its already present
-        scene_object.name = affix + asset_name + ext
+        if not name.startswith(affix):
+            scene_object.name = affix + name + ext
     # Suffix
-    else:
-        if scene_object.name.endswith(affix):
-            return  # Do not add suffix when its already present
-        scene_object.name = asset_name + affix + ext
+    elif not name.endswith(affix):
+        scene_object.name = name + affix + ext
 
     return scene_object.name
 
@@ -132,17 +149,20 @@ def discard_affix(scene_object, affix, is_image=False):
     :param bool is_image: Indicates whether the object is an image.
     :return str: The new object name.
     """
-    filename, ext = os.path.splitext(scene_object.name)
-    asset_name = filename if is_image else scene_object.name
+    name, ext = split_name(scene_object.name, is_image)
 
     # Prefix
     if affix.endswith("_"):
-        if scene_object.name.startswith(affix):
-            scene_object.name = asset_name[len(affix):] + ext
+        new_name = name.removeprefix(affix)
     # Suffix
     else:
-        if scene_object.name.endswith(affix):
-            scene_object.name = asset_name[:-len(affix)] + ext
+        new_name = name.removesuffix(affix)
+
+    # there has to be a name left
+    if new_name and new_name != name:
+        scene_object.name = new_name + ext
+
+    return scene_object.name
 
 
 def get_texture_images(mesh_object):
@@ -155,34 +175,29 @@ def get_texture_images(mesh_object):
     images = []
 
     for material_slot in mesh_object.material_slots:
-        if material_slot.material:
-            if material_slot.material.node_tree:
-                for node in material_slot.material.node_tree.nodes:
-                    if node.type == 'TEX_IMAGE':
-                        images.append(node.image)
+        if material_slot.material and material_slot.material.node_tree:
+            for node in material_slot.material.node_tree.nodes:
+                if node.type == 'TEX_IMAGE' and node.image and node.image not in images:
+                    images.append(node.image)
 
     return images
 
 
-def rename_all_textures(images, affix_operation, properties):
+def rename_textures(images, affix):
     """
     Prepares the textures by renaming them for the export.
 
-    :param list images: A list of texture images referenced selected for export.
-    :param function affix_operation: The affix operation to run on the name, either appending or discarding the affix.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :return list: A list of textures used in the materials.
+    :param list images: A list of texture images that are exported.
+    :param str affix: The affix.
     """
-
     errors = []
 
     for image in images:
-        new_name = affix_operation(image, properties.extensions.affixes.texture_name_affix, is_image=True)
-        if new_name:
-            try:
-                rename_texture(image, new_name)
-            except (FileExistsError, PermissionError) as ex:
-                errors.append(str(ex))
+        new_name = append_affix(image, affix, is_image=True)
+        try:
+            use_renamed_file(image, new_name)
+        except OSError as error:
+            errors.append(str(error))
 
     if errors:
         utilities.report_error(
@@ -191,48 +206,42 @@ def rename_all_textures(images, affix_operation, properties):
         )
 
 
-def rename_texture(image, new_name):
+def use_renamed_file(image, new_name):
     """
-    Renames the texture object in blender and the referenced image file on the hard disk.
+    Lets the image use a copy of its file that has the new name, because unreal names the texture after the file.
 
-    :param object image: A texture image referenced selected for export.
+    :param object image: A texture image that is exported.
     :param str new_name: New name for the texture including the affix.
     """
-    if not new_name:
+    file_path = image.filepath_from_user()
+    if image.source != 'FILE' or not os.path.exists(file_path):
         return
 
-    if image.source == 'FILE':
-        path, filename = os.path.split(image.filepath_from_user())
-        filename, ext = os.path.splitext(filename)
+    extension = os.path.splitext(file_path)[1]
+    if not new_name.lower().endswith(extension.lower()):
+        new_name = new_name + extension
 
-        if not new_name.endswith(ext):
-            new_name = new_name + ext
+    if os.path.basename(file_path) == new_name:
+        return
 
-        new_path = os.path.join(utilities.get_temp_folder(), 'affix_textures', new_name)
+    new_path = os.path.join(utilities.get_session_folder('affix_textures'), new_name)
+    os.makedirs(os.path.dirname(new_path), exist_ok=True)
+    shutil.copy(file_path, new_path)
 
-        if not os.path.exists(os.path.dirname(new_path)):
-            os.makedirs(os.path.dirname(new_path))
+    AffixesExtension.original_image_paths.setdefault(image.name, image.filepath)
+    image.filepath = new_path
 
-        if image.filepath_from_user() != new_path:
-            if os.path.exists(image.filepath_from_user()):
-                shutil.copy(image.filepath_from_user(), new_path)
-
-        if os.path.exists(new_path):
-            image.filepath = new_path
 
 def restore_texture_paths():
-    mesh_objects = utilities.get_from_collection(BlenderTypes.MESH)
-    for mesh_object in mesh_objects:
-        texture_images = get_texture_images(mesh_object)
-        
-        for image_index, image in enumerate(texture_images):
-            if image.source == 'FILE':
-                original_path = os.path.join( AffixesExtension.images_original_paths[image_index], image.name )
-                
-                if not os.path.exists(original_path):
-                    shutil.copy(image.filepath_from_user(), original_path)
+    """
+    Lets the images use their own files again.
+    """
+    for image_name, file_path in AffixesExtension.original_image_paths.items():
+        image = bpy.data.images.get(image_name)
+        if image:
+            image.filepath = file_path
+    AffixesExtension.original_image_paths.clear()
 
-                image.filepath = original_path
 
 def check_asset_affixes(self, context=None):
     """
@@ -268,9 +277,9 @@ class AffixesExtension(ExtensionBase):
         AddAssetAffixes,
         RemoveAssetAffixes
     ]
-    images_original_paths = []
+    # the file paths of the images that use a renamed copy during the export
+    original_image_paths = {}
 
-    show_name_affix_settings: bpy.props.BoolProperty(default=False)
     # ---------------------------- name affix settings --------------------------------
     auto_add_asset_name_affixes: bpy.props.BoolProperty(
         name="Automatically add affixes on export",
@@ -346,7 +355,7 @@ class AffixesExtension(ExtensionBase):
         """
         Defines the pre operation logic that will be run before the operation.
         """
-        AffixesExtension.images_original_paths.clear()
+        AffixesExtension.original_image_paths.clear()
         if self.auto_add_asset_name_affixes:
             add_affixes()
 
@@ -354,11 +363,11 @@ class AffixesExtension(ExtensionBase):
         """
         Defines the post operation logic that will be run after the operation.
         """
+        # the paths are stored by the current name of the image
+        restore_texture_paths()
+
         if self.auto_remove_asset_name_affixes:
             remove_affixes()
-        
-        if properties.import_materials_and_textures and self.auto_add_asset_name_affixes:
-            restore_texture_paths()
 
     def pre_validations(self, properties):
         """
@@ -381,16 +390,16 @@ class AffixesExtension(ExtensionBase):
             'material_name_affix',
             'texture_name_affix'
         ]:
-            error_message = None
+            error_message = ''
             affix_value = getattr(self, property_name)
 
             if not affix_value:
                 error_message = f'The affix "{property_name}" must not be empty.'
-            if not affix_value.startswith("_") and not affix_value.endswith("_"):
+            elif not affix_value.startswith("_") and not affix_value.endswith("_"):
                 error_message = (
                     f'The affix "{property_name}" value "{affix_value}" does not start or end with an underscore.'
                 )
-            if affix_value.startswith("_") and affix_value.endswith("_"):
+            elif affix_value.startswith("_") and affix_value.endswith("_"):
                 error_message = (
                     f'The affix "{property_name}" value "{affix_value}" can not both start and end with an underscore.'
                 )
@@ -398,4 +407,4 @@ class AffixesExtension(ExtensionBase):
             formatting.set_property_error_message(property_name, error_message)
             if error_message:
                 return error_message
-        return error_message
+        return ''

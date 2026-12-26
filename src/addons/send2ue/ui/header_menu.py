@@ -55,20 +55,24 @@ class TOPBAR_MT_Pipeline(bpy.types.Menu):
     def draw(self, context):
         pass
 
+
 def quick_access(self, context):
     self.layout.operator('wm.send2ue')
 
 def add_quick_access_button():
-    try:
-        bpy.types.TOPBAR_MT_editor_menus.remove(quick_access)
-    finally:
-        bpy.types.TOPBAR_MT_editor_menus.append(quick_access)
+    """
+    Adds the push button next to the pipeline menu.
+    """
+    remove_quick_access_button()
+    bpy.types.TOPBAR_MT_editor_menus.append(quick_access)
+
 
 def remove_quick_access_button():
-    try:
-        bpy.types.TOPBAR_MT_editor_menus.remove(quick_access)
-    finally:
-        pass
+    """
+    Removes the push button. Nothing happens if there is none.
+    """
+    bpy.types.TOPBAR_MT_editor_menus.remove(quick_access)
+
 
 def pipeline_menu(self, context):
     """
@@ -131,19 +135,15 @@ def add_pipeline_menu():
     Adds the Parent "Pipeline" menu item by appending the pipeline_menu()
     function to the top bar editor class definition.
     """
+    # the menu can also have been created by another tool
     if not hasattr(bpy.types, TOPBAR_MT_Pipeline.bl_idname):
         bpy.utils.register_class(TOPBAR_MT_Pipeline)
         bpy.types.TOPBAR_MT_editor_menus.append(pipeline_menu)
 
-    try:
-        bpy.types.TOPBAR_MT_Pipeline.remove(import_menu)
-        bpy.types.TOPBAR_MT_Pipeline.remove(export_menu)
-        bpy.types.TOPBAR_MT_Pipeline.remove(utilities_menu)
-
-    finally:
-        bpy.types.TOPBAR_MT_Pipeline.append(import_menu)
-        bpy.types.TOPBAR_MT_Pipeline.append(export_menu)
-        bpy.types.TOPBAR_MT_Pipeline.append(utilities_menu)
+    for draw_function in pipeline_menu_items:
+        # removing does nothing if it isn't there yet
+        bpy.types.TOPBAR_MT_Pipeline.remove(draw_function)
+        bpy.types.TOPBAR_MT_Pipeline.append(draw_function)
 
 
 def remove_parent_menu():
@@ -151,10 +151,21 @@ def remove_parent_menu():
     Removes the Parent "Pipeline" menu item by removing the pipeline_menu()
     function from the top bar editor class definition.
     """
-    if hasattr(bpy.types, TOPBAR_MT_Pipeline.bl_idname):
-        bpy.utils.unregister_class(TOPBAR_MT_Pipeline)
-        bpy.types.TOPBAR_MT_editor_menus.remove(pipeline_menu)
+    pipeline_class = getattr(bpy.types, TOPBAR_MT_Pipeline.bl_idname, None)
+    if pipeline_class:
+        for draw_function in pipeline_menu_items:
+            pipeline_class.remove(draw_function)
 
+    if TOPBAR_MT_Pipeline.is_registered:
+        bpy.types.TOPBAR_MT_editor_menus.remove(pipeline_menu)
+        bpy.utils.unregister_class(TOPBAR_MT_Pipeline)
+
+
+pipeline_menu_items = [
+    import_menu,
+    export_menu,
+    utilities_menu
+]
 
 menu_classes = [
     TOPBAR_MT_Export,
@@ -176,7 +187,9 @@ def unregister():
     """
     Unregisters the menu classes when the addon is disabled.
     """
+    remove_quick_access_button()
+    remove_parent_menu()
+
     for menu_class in menu_classes:
         if hasattr(bpy.types, menu_class.bl_idname):
             bpy.utils.unregister_class(menu_class)
-

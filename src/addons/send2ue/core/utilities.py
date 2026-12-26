@@ -5,15 +5,18 @@ import re
 import bpy
 import math
 import shutil
-import importlib
 import tempfile
 import base64
-from . import settings, formatting
+from . import actions as action_utilities
+from . import features, formatting, settings
 from .. import __package__ as base_package
 from ..ui import header_menu
 from ..dependencies import unreal
 from ..constants import BlenderTypes, UnrealTypes, ToolInfo, PreFixToken, PathModes, RegexPresets
 from mathutils import Vector, Quaternion
+
+
+GLOBAL_REGEX_FLAGS = r'\(\?[aiLmsux]+\)'
 
 
 def track_progress(message='', attribute=''):
@@ -80,17 +83,6 @@ def get_operator_class_by_bl_idname(bl_idname):
     context, name = bl_idname.split('.')
     return getattr(bpy.types, f'{context.upper()}_OT_{name}', None)
 
-def find_lod_gflags(string):
-    global_flags = r"\(\?[xims]*\)"
-    matches =  re.findall(global_flags, string)
-    
-    return matches
-
-def strip_lod_gflags(string, matches):
-    for match in matches:
-        string = string.replace(match, "")
-    
-    return string
 
 def get_lod0_name(asset_name, properties):
     """
@@ -101,11 +93,12 @@ def get_lod0_name(asset_name, properties):
     :return str: The full name for lod0.
     """
     result = re.search(properties.lod_regex, asset_name)
-
-    if result:
-        lod = result.groups()[-1]
-        return asset_name.replace(lod, f'{lod[:-1]}0')
+    if result and result.groups():
+        group_index = len(result.groups())
+        lod = re.sub(r'\d+$', '0', result.group(group_index) or '')
+        return asset_name[:result.start(group_index)] + lod + asset_name[result.end(group_index):]
     return asset_name
+
 
 def get_lod_index(asset_name, properties):
     """
@@ -116,9 +109,10 @@ def get_lod_index(asset_name, properties):
     :return int: The lod index
     """
     result = re.search(properties.lod_regex, asset_name)
-    if result:
-        lod = result.groups()[-1]
-        return int(lod[-1])
+    if result and result.groups():
+        lod_number = re.search(r'\d+$', result.groups()[-1] or '')
+        if lod_number:
+            return int(lod_number.group())
     return 0
 
 
@@ -134,6 +128,17 @@ def get_temp_folder():
         'send2ue',
         'data'
     )
+
+
+def get_session_folder(name):
+    """
+    Gets a folder for files that are only needed while something is exported. Every Blender that is running has its own,
+    and removes it when it closes.
+
+    :param str name: The name of the folder.
+    :return str: A folder path.
+    """
+    return os.path.join(bpy.app.tempdir, ToolInfo.NAME.value, name)
 
 
 def get_export_folder_path(properties, asset_type):
@@ -204,21 +209,42 @@ def get_mesh_unreal_type(mesh_object):
     return UnrealTypes.STATIC_MESH
 
 
-def get_custom_property_fcurve_data(action_name):
+def get_frame_rate():
+    """
+    Gets the number of frames per second of the scene.
+
+    :return float: The frame rate, i.e. 29.97.
+    """
+    render = bpy.context.scene.render
+    return render.fps / render.fps_base
+
+
+def get_custom_property_fcurve_data(action_name, scene_object=None):
     """
     Gets the names and key frame points of object custom property values from the fcurves.
 
     :param str action_name: The name of the action to export.
+    :param object scene_object: The object that is animated by the action.
     :return dict: A dictionary of custom property fcurve names and points.
     """
     data = {}
     action = bpy.data.actions.get(action_name)
-    frame_rate = bpy.context.scene.render.fps
-    if action:
-        for fcurve in action.fcurves:
-            if fcurve.data_path.startswith('["') and fcurve.data_path.endswith('"]'):
-                name = fcurve.data_path.strip('["').strip('"]')
-                data[name] = [[(point.co[0] - 1) / frame_rate, point.co[1]] for point in fcurve.keyframe_points]
+    if not action:
+        return data
+
+    frame_rate = get_frame_rate()
+    # the exported animation starts at the first frame of the strip
+    start = action.frame_range[0]
+    for nla_track in scene_object.animation_data.nla_tracks if scene_object and scene_object.animation_data else []:
+        for strip in nla_track.strips:
+            if strip.action == action:
+                start = strip.action_frame_start
+
+    slot = action_utilities.get_suitable_slot(action, scene_object)
+    for fcurve in action_utilities.get_fcurves(action, slot):
+        if fcurve.data_path.startswith('["') and fcurve.data_path.endswith('"]'):
+            name = bpy.utils.unescape_identifier(fcurve.data_path[2:-2])
+            data[name] = [[(point.co[0] - start) / frame_rate, point.co[1]] for point in fcurve.keyframe_points]
     return data
 
 
@@ -303,28 +329,31 @@ def get_current_context():
     :return dict: A dictionary of values that are the current context.
     """
     object_contexts = {}
-    for scene_object in bpy.context.scene.objects:
+    # objects in excluded collections are not in the view layer, and can't be selected or hidden
+    for scene_object in bpy.context.view_layer.objects:
         active_action_name = ''
+        active_action_slot = ''
         if scene_object.animation_data and scene_object.animation_data.action:
             active_action_name = scene_object.animation_data.action.name
+            if scene_object.animation_data.action_slot:
+                active_action_slot = scene_object.animation_data.action_slot.identifier
 
         object_contexts[scene_object.name] = {
             'hide': scene_object.hide_get(),
             'select': scene_object.select_get(),
             'active_action': active_action_name,
+            'active_action_slot': active_action_slot,
             'actions': get_all_action_attributes(scene_object),
             'particle_systems': get_particles_display_options(scene_object),
             'show_instancer_for_render': scene_object.show_instancer_for_render
         }
 
-    active_object = None
-    if bpy.context.active_object:
-        active_object = bpy.context.active_object.name
+    active_object = bpy.context.view_layer.objects.active
 
     return {
-        'mode': getattr(bpy.context, 'mode', 'OBJECT'),
+        'mode': active_object.mode if active_object else 'OBJECT',
         'objects': object_contexts,
-        'active_object': active_object,
+        'active_object': active_object.name if active_object else None,
         'current_frame': bpy.context.scene.frame_current
     }
 
@@ -432,9 +461,10 @@ def get_asset_name(asset_name, properties, lod=False):
         # remove the lod name from the asset
         result = re.search(properties.lod_regex, asset_name)
         if result and not lod:
-            asset_name = asset_name.split(result.groups()[0])[0]
+            asset_name = asset_name[:result.start(1)]
 
     return asset_name
+
 
 def get_socket_name(asset_name):
     """
@@ -479,7 +509,7 @@ def get_skeleton_asset_path(rig_object, properties, get_path_function=get_import
     if properties.unreal_skeleton_asset_path:
         return properties.unreal_skeleton_asset_path
 
-    children = rig_object.children or get_meshes_using_armature_modifier(rig_object)
+    children = [*rig_object.children, *get_meshes_using_armature_modifier(rig_object)]
 
     if children and properties.import_meshes:
         # get all meshes from the mesh collection
@@ -523,6 +553,9 @@ def get_related_mesh_asset_data_from_groom_asset_data(groom_asset_data):
 
     # get the surface mesh for the groom object
     surface_mesh_object = get_mesh_object_for_groom_name(groom_object_name)
+    if not surface_mesh_object:
+        return {}
+
     # find the all asset data for that surface mesh
     mesh_asset_data = get_asset_data_by_attribute(
         name='_mesh_object_name',
@@ -534,11 +567,11 @@ def get_related_mesh_asset_data_from_groom_asset_data(groom_asset_data):
         unique_parent_meshes = get_unique_parent_mesh_objects([rig_object], [surface_mesh_object])
         # check if the surface mesh has a unique parent
         if len(unique_parent_meshes) == 1 and unique_parent_meshes[0].parent:
-            # then get the asset data for the child of that unique parent
-            return get_asset_data_by_attribute(
-                name='_mesh_object_name',
-                value=unique_parent_meshes[0].parent.children[0].name
-            )
+            # then get the asset data for the child of that unique parent, which is named after one of the children
+            for child_object in unique_parent_meshes[0].parent.children:
+                mesh_asset_data = get_asset_data_by_attribute(name='_mesh_object_name', value=child_object.name)
+                if mesh_asset_data:
+                    break
     return mesh_asset_data
 
 
@@ -571,30 +604,6 @@ def get_unique_parent_mesh_objects(rig_objects, mesh_objects):
             meshes_with_unique_parents.append(mesh_object)
 
     return meshes_with_unique_parents
-
-
-def get_all_children(scene_object, object_type, exclude_postfix_tokens=False):
-    """
-    Gets all children of a scene object.
-
-    :param object scene_object: A object.
-    :param str object_type: The type of object to select.
-    :param bool exclude_postfix_tokens: Whether or not to exclude objects that have a postfix token.
-    :return list child_objects: A list of child objects of the scene object.
-    """
-    child_objects = []
-    children = scene_object.children or get_meshes_using_armature_modifier(scene_object)
-    for child_object in children:
-        if child_object.type == object_type:
-            if exclude_postfix_tokens:
-                if any(child_object.name.startswith(f'{token.value}_') for token in PreFixToken):
-                    continue
-
-            child_objects.append(child_object)
-            if child_object.children:
-                get_all_children(child_object, object_type, exclude_postfix_tokens)
-
-    return child_objects
 
 
 def get_particle_system_modifiers(mesh_object):
@@ -675,49 +684,18 @@ def set_particles_display_option(mesh_object, value, only='', display_type='REND
 
     :param bpy.types.Object mesh_object: A mesh object.
     :param bool value: A boolean value.
-    :param str only: The name of the only modifier to set the value on.
+    :param str only: The name of the only modifier or particle system to set the value on.
     :param str display_type: The type of display value to set.
     """
     for modifier in mesh_object.modifiers:
         if type(modifier) == bpy.types.ParticleSystemModifier:
-            if only and only == modifier.name:
-                if display_type == 'RENDER':
-                    modifier.show_render = value
-                else:
-                    modifier.show_viewport = value
-                return
+            if only and only not in [modifier.name, modifier.particle_system.name]:
+                continue
+
+            if display_type == 'RENDER':
+                modifier.show_render = value
             else:
-                if display_type == 'RENDER':
-                    modifier.show_render = value
-                else:
-                    modifier.show_viewport = value
-
-
-def set_to_title(text):
-    """
-    Converts text to titles.
-
-    :param str text: The original text to convert to a title.
-    :return str: The new title text.
-    """
-    return ' '.join([word.capitalize() for word in text.lower().split('_')]).removesuffix('.json')
-
-
-def set_pose(rig_object, pose_values):
-    """
-    This function sets the transforms of the pose bones on the provided rig object.
-
-    :param object rig_object: An armature object.
-    :param dict pose_values: A dictionary of pose bone transforms.
-    """
-    if rig_object:
-        for bone in rig_object.pose.bones:
-            bone_values = pose_values.get(bone.name)
-            if bone_values:
-                bone.location = bone_values['location']
-                bone.rotation_quaternion = bone_values['rotation_quaternion']
-                bone.rotation_euler = bone_values['rotation_euler']
-                bone.scale = bone_values['scale']
+                modifier.show_viewport = value
 
 
 def set_context(context):
@@ -727,17 +705,21 @@ def set_context(context):
     :param dict context: A dictionary of values the the context should be set to.
     """
     mode = context.get('mode', 'OBJECT')
-    active_object_name = context.get('active_object')
-    object_contexts = context.get('objects')
+    active_object = bpy.data.objects.get(context.get('active_object') or '')
+    object_contexts = context.get('objects', {})
     for object_name, attributes in object_contexts.items():
-        scene_object = bpy.data.objects.get(object_name)
+        scene_object = bpy.context.view_layer.objects.get(object_name)
         if scene_object:
             scene_object.hide_set(attributes.get('hide', False))
             scene_object.select_set(attributes.get('select', False))
 
-            active_action = attributes.get('active_action')
+            active_action = bpy.data.actions.get(attributes.get('active_action', ''))
             if active_action:
-                scene_object.animation_data.action = bpy.data.actions.get(active_action)
+                action_utilities.assign_action(
+                    scene_object,
+                    active_action,
+                    active_action.slots.get(attributes.get('active_action_slot', ''))
+                )
 
             # restore the actions
             set_all_action_attributes(scene_object, attributes.get('actions', {}))
@@ -745,19 +727,11 @@ def set_context(context):
             restore_particles(scene_object, attributes.get('particle_systems', {}))
             scene_object.show_instancer_for_render = attributes.get('show_instancer_for_render', False)
 
-    # set the active object
-    if active_object_name:
-        bpy.context.view_layer.objects.active = bpy.data.objects.get(active_object_name)
-
-    # set the mode
-    if bpy.context.mode != mode:
-        # Note:
-        # When the mode context is read in edit mode it can be 'EDIT_ARMATURE' or 'EDIT_MESH', even though you
-        # are only able to set the context to 'EDIT' mode. Thus, if 'EDIT' was read from the mode context, the mode
-        # is set to edit.
-        if 'EDIT' in mode:
-            mode = 'EDIT'
-        bpy.ops.object.mode_set(mode=mode)
+    # set the active object and its mode
+    if active_object and active_object.name in bpy.context.view_layer.objects:
+        bpy.context.view_layer.objects.active = active_object
+        if active_object.mode != mode:
+            bpy.ops.object.mode_set(mode=mode)
 
     # set the current frame
     bpy.context.scene.frame_set(context.get('current_frame', 0))
@@ -829,8 +803,8 @@ def is_unreal_connected():
         # bootstrap the unreal rpc server if it is not already running
         unreal.bootstrap_unreal_with_rpc_server()
         return True
-    except ConnectionError:
-        report_error('Could not find an open Unreal Editor instance!', raise_exception=False)
+    except ConnectionError as error:
+        report_error(str(error), raise_exception=False)
         return False
 
 
@@ -853,23 +827,20 @@ def is_collision_of(asset_name, mesh_object_name, properties):
     :param str mesh_object_name: The name of the collision mesh.
     :param PropertyData properties: A property data instance that contains all property values of the tool.
     """
-    # note we strip whitespace out of the collision name since whitespace is already striped out of the asset name
+    # white space and special characters are already replaced in the asset name
     # https://github.com/EpicGamesExt/BlenderTools/issues/397#issuecomment-1333982590
-    mesh_object_name = mesh_object_name.strip()
-    
-    # strip global regex flags
-    matches = find_lod_gflags(properties.lod_regex)
-    lod_regex = strip_lod_gflags(properties.lod_regex, matches)
-    match_prefix = ''.join(matches)
+    mesh_object_name = re.sub(RegexPresets.INVALID_SOCKET_CHARACTERS, '_', mesh_object_name.strip())
+
+    # global regex flags are only allowed at the start of an expression
+    flags = ''.join(re.findall(GLOBAL_REGEX_FLAGS, properties.lod_regex))
+    lod_regex = re.sub(GLOBAL_REGEX_FLAGS, '', properties.lod_regex)
+    # the object can still have the dot that became an underscore in the asset name, i.e. `Cube.001`
+    name_pattern = re.escape(asset_name).replace('_', '[_.]')
+    collision_name = rf'U(BX|CP|SP|CX)_{name_pattern}'
 
     return bool(
-        re.fullmatch(
-            r"U(BX|CP|SP|CX)_" + asset_name + r"(_\d+)?",
-            mesh_object_name
-        ) or re.fullmatch(
-            match_prefix + r"U(BX|CP|SP|CX)_" + asset_name + rf"{lod_regex}(_\d+)?",
-            mesh_object_name
-        )
+        re.fullmatch(rf'{collision_name}(_\d+)?', mesh_object_name) or
+        re.fullmatch(rf'{flags}{collision_name}{lod_regex}(_\d+)?', mesh_object_name)
     )
 
 
@@ -904,63 +875,25 @@ def remove_object_scale_keyframes(actions):
     :param list actions: A list of action objects.
     """
     for action in actions:
-        for fcurve in action.fcurves:
-            if fcurve.data_path == 'scale':
-                action.fcurves.remove(fcurve)
-
-
-def remove_from_disk(path, directory=False):
-    """
-    This function removes the given path from disk.
-
-    :param str path: An file path.
-    :param bool directory: Whether or not the path is a directory.
-    """    
-    if os.path.exists(path):
-        if directory:
-            shutil.rmtree(path, ignore_errors=True)
-        else:
-            os.remove(path)
-
-
-def remove_temp_folder():
-    """
-    This function removes the temp folder where send2ue caches FBX files for Unreal imports.
-    """
-    temp_folder = os.path.join(
-        tempfile.gettempdir(),
-        ToolInfo.NAME.value
-    )
-    remove_from_disk(temp_folder, directory=True)
+        action_utilities.remove_fcurves(action, lambda fcurve: fcurve.data_path == 'scale')
 
 
 def remove_temp_data():
     """
     Removes the temp data folder and its contents.
     """
-    temp_folder = get_temp_folder()
-    if os.path.exists(temp_folder):
-        shutil.rmtree(temp_folder, ignore_errors=True)
+    shutil.rmtree(get_temp_folder(), ignore_errors=True)
 
 
-def remove_unpacked_files(unpacked_files):
+def restore_unpacked_textures(unpacked_images):
     """
-    Removes a list of files that were unpacked and re-packs them.
+    Lets the unpacked images use their original path again, and removes the temporary files.
 
-    :param dict unpacked_files: A dictionary of image names and file paths that where unpacked.
+    :param list[tuple] unpacked_images: The images that use a temporary file, and their original file paths.
     """
-    for image_name, file_path in unpacked_files.items():
-        image = bpy.data.images.get(image_name)
-        if image:
-            image.pack()
-
-        if os.path.exists(file_path):
-            remove_from_disk(file_path)
-
-        # remove the parent folder if it is empty
-        folder = os.path.dirname(file_path)
-        if not os.listdir(folder):
-            remove_from_disk(folder, directory=True)
+    for image, file_path in unpacked_images:
+        image.filepath_raw = file_path
+    shutil.rmtree(get_session_folder('unpacked_textures'), ignore_errors=True)
 
 
 def refresh_all_areas():
@@ -993,7 +926,7 @@ def clear_pose(rig_object):
     if rig_object:
         for bone in rig_object.pose.bones:
             bone.location = Vector((0, 0, 0))
-            bone.rotation_quaternion = Quaternion((0, 0, 0), 1)
+            bone.rotation_quaternion = Quaternion()
             bone.rotation_euler = Vector((0, 0, 0))
             bone.scale = Vector((1, 1, 1))
 
@@ -1002,53 +935,11 @@ def escape_local_view():
     """
     Escapes the local view state for all scene objects.
     """
-    for area in bpy.context.screen.areas:
-        if area.type == 'VIEW_3D':
-            if area.spaces[0].local_view:
-                for scene_object in bpy.context.scene.objects:
-                    scene_object.local_view_set(area.spaces[0], True)
-
-
-def focus_on_selected():
-    """
-    Focuses any 3D view region on the current screen to the selected object.
-    """
     for window in bpy.context.window_manager.windows:
-        screen = window.screen
-        for area in bpy.context.screen.areas:
-            if area.type == 'VIEW_3D':
-                for region in area.regions:
-                    if region.type == 'WINDOW':
-                        override = {'window': window, 'screen': screen, 'area': area, 'region': region}
-                        bpy.ops.view3d.view_selected(override)
-
-
-def resize_object(scale, center_override):
-    """
-    This function scales the active selection from a given global transform position.
-
-    :param tuple scale: A tuple with x,y,z float values for the relative change in scale. Where 1 does not change
-    the current scale value.
-    :param tuple center_override: A tuple with x,y,z float values for the center of the transform.
-    """
-    # since this operator only works in the 3d view a custom context must be passed in
-    for window in bpy.context.window_manager.windows:
-        screen = window.screen
-        for area in screen.areas:
-            if area.type == 'VIEW_3D':
-                override = {'window': window, 'screen': screen, 'area': area}
-                bpy.ops.transform.resize(override, value=scale, center_override=center_override)
-                break
-
-
-def convert_to_class_name(bl_idname):
-    """
-    Converts the bl_idname to a class name.
-
-    :param str bl_idname: A bl_idname.
-    :return str: A class name.
-    """
-    return ''.join([word.capitalize() for word in re.split(r'\.|_', bl_idname)])
+        for area in window.screen.areas:
+            if area.type == 'VIEW_3D' and area.spaces.active.local_view:
+                for scene_object in bpy.context.view_layer.objects:
+                    scene_object.local_view_set(area.spaces.active, True)
 
 
 def convert_blender_rotation_to_unreal_rotation(rotation):
@@ -1120,23 +1011,17 @@ def setup_project(*args):
 
     :param args: This soaks up the extra arguments for the app handler.
     """
-    # remove the cached files
-    remove_temp_folder()
+    # if the scene properties are not available yet recall this function
+    if not hasattr(bpy.context.scene, ToolInfo.NAME.value):
+        bpy.app.timers.register(setup_project, first_interval=0.1)
+        return
 
     # create the default settings template
     settings.create_default_template()
 
-    # if the scene properties are not available yet recall this function
-    properties = getattr(bpy.context.scene, ToolInfo.NAME.value, None)
-    if not properties:
-        bpy.app.timers.register(setup_project, first_interval=0.1)
-
-    # ensure the extension draws are created
-    bpy.ops.send2ue.reload_extensions()
-
     # create the scene collections
     addon = bpy.context.preferences.addons.get(base_package)
-    if addon and addon.preferences.automatically_create_collections:
+    if addon and addon.preferences and addon.preferences.automatically_create_collections:
         create_collections()
 
     # create the header menu
@@ -1144,8 +1029,9 @@ def setup_project(*args):
         header_menu.add_pipeline_menu()
 
     # create the quick access button
-    if addon.preferences.quick_access_button:
+    if addon and addon.preferences and addon.preferences.quick_access_button:
         header_menu.add_quick_access_button()
+
 
 def draw_error_message(self, context):
     """
@@ -1156,9 +1042,10 @@ def draw_error_message(self, context):
     :param object context: This parameter will take the current blender context by default,
     or can be passed an explicit context.
     """
-    self.layout.label(text=bpy.context.window_manager.send2ue.error_message)
-    if bpy.context.window_manager.send2ue.error_message_details:
-        self.layout.label(text=bpy.context.window_manager.send2ue.error_message_details)
+    window_properties = bpy.context.window_manager.send2ue
+    features.draw_text(self.layout, window_properties.error_message)
+    if window_properties.error_message_details:
+        features.draw_text(self.layout, window_properties.error_message_details)
 
 
 def report_error(message, details='', raise_exception=True):
@@ -1175,39 +1062,26 @@ def report_error(message, details='', raise_exception=True):
         return
 
     if os.environ.get('SEND2UE_DEV', raise_exception):
-        raise RuntimeError(message + details)
+        raise RuntimeError(f'{message} {details}'.strip())
     else:
         bpy.context.window_manager.send2ue.error_message = message
         bpy.context.window_manager.send2ue.error_message_details = details
-        bpy.context.window_manager.popup_menu(draw_error_message, title='Error', icon='ERROR')
-
-
-def report_path_error_message(layout, send2ue_property, report_text):
-    """
-    This function displays an error message on a row if a property
-    returns a False value.
-
-    :param object layout: The ui layout.
-    :param object send2ue_property: Registered property of the addon
-    :param str report_text: The text to report in the row label
-    """
-
-    # only create the row if the value of the property is true and a string
-    if send2ue_property and type(report_text) == str:
-        row = layout.row()
-
-        row.alert = True
-        row.label(text=report_text)
+        bpy.context.window_manager.popup_menu(draw_error_message, title='Error', icon=features.get_icon('ERROR'))
 
 
 def select_all_children(scene_object, object_type, exclude_postfix_tokens=False):
     """
-    Selects all of an objects children.
+    Selects all of an objects children that are exported.
 
     :param object scene_object: A object.
     :param str object_type: The type of object to select.
     :param bool exclude_postfix_tokens: Whether or not to exclude objects that have a postfix token.
     """
+    export_objects = bpy.context.window_manager.send2ue.object_collection_override
+    export_collection = bpy.data.collections.get(ToolInfo.EXPORT_COLLECTION.value)
+    if export_collection and not export_objects:
+        export_objects = export_collection.all_objects.values()
+
     children = scene_object.children or get_meshes_using_armature_modifier(scene_object)
     for child_object in children:
         if child_object.type == object_type:
@@ -1215,62 +1089,43 @@ def select_all_children(scene_object, object_type, exclude_postfix_tokens=False)
                 if any(child_object.name.startswith(f'{token.value}_') for token in PreFixToken):
                     continue
 
-            child_object.select_set(True)
+            # an object can only be selected when it is in the view layer
+            if child_object in export_objects and child_object.name in bpy.context.view_layer.objects:
+                child_object.select_set(True)
             if child_object.children:
                 select_all_children(child_object, object_type, exclude_postfix_tokens)
-
-
-def apply_all_mesh_modifiers(scene_object):
-    """
-    This function applies all mesh modifiers on the given object.
-
-    :param object scene_object: A object.
-    """
-    deselect_all_objects()
-
-    # select the provided object
-    bpy.context.view_layer.objects.active = scene_object
-    scene_object.select_set(True)
-
-    # apply all modifiers except the armature modifier
-    for modifier in scene_object.modifiers:
-        if modifier.type != 'ARMATURE':
-            bpy.ops.object.modifier_apply(modifier=modifier.name)
-
-    deselect_all_objects()
 
 
 def deselect_all_objects():
     """
     This function deselects all object in the scene.
     """
-    for scene_object in bpy.context.scene.objects:
+    for scene_object in bpy.context.view_layer.objects:
         scene_object.select_set(False)
 
 
 def clean_nla_tracks(rig_object, action):
     """
-    This function removes any nla tracks that have a action that matches the provided action. Also it removes
-    any nla tracks that have actions in their strips that match other actions, or have no strips.
+    This function removes any nla strips that have a action that matches the provided action, and strips with an action
+    that is also in another strip. Tracks that are left without strips are removed too.
 
     :param object rig_object: A object of type armature with animation data.
     :param object action: A action object.
     """
-    for nla_track in rig_object.animation_data.nla_tracks:
-        # remove any nla tracks that don't have strips
-        if len(nla_track.strips) == 0:
-            rig_object.animation_data.nla_tracks.remove(nla_track)
-        else:
-            for strip in nla_track.strips:
-                # remove nla strips if its action matches the active action duplicate actions
-                if strip.action == action:
-                    rig_object.animation_data.nla_tracks.remove(nla_track)
+    nla_tracks = rig_object.animation_data.nla_tracks
+    action_names = get_action_names(rig_object)
 
-                # remove nla strips with duplicate actions
-                if strip.action:
-                    action_names = get_action_names(rig_object)
-                    if action_names.count(strip.action.name) > 1:
-                        rig_object.animation_data.nla_tracks.remove(nla_track)
+    for nla_track in list(nla_tracks):
+        for strip in list(nla_track.strips):
+            if not strip.action:
+                continue
+
+            if strip.action == action or action_names.count(strip.action.name) > 1:
+                action_names.remove(strip.action.name)
+                nla_track.strips.remove(strip)
+
+        if len(nla_track.strips) == 0:
+            nla_tracks.remove(nla_track)
 
 
 def stash_animation_data(rig_object):
@@ -1282,6 +1137,7 @@ def stash_animation_data(rig_object):
     if rig_object.animation_data:
         # if there is an active action on the rig object
         active_action = rig_object.animation_data.action
+        active_slot = rig_object.animation_data.action_slot
 
         attributes = get_all_action_attributes(rig_object)
 
@@ -1294,155 +1150,15 @@ def stash_animation_data(rig_object):
             nla_track.name = active_action.name
 
             # create a strip with the active action as the strip action
-            nla_track.strips.new(
-                name=active_action.name,
+            action_utilities.new_strip(
+                rig_object,
+                nla_track,
+                active_action,
                 start=1,
-                action=rig_object.animation_data.action
+                slot=active_slot
             )
 
         set_all_action_attributes(rig_object, attributes)
-
-
-def format_asset_path(game_reference):
-    """
-    This function removes the extra characters if a game reference is pasted in.
-
-    :param str game_reference: The game reference copied to the clipboard from the unreal asset.
-    :return str: The formatted game folder path.
-    """
-    if game_reference[-1] == "'":
-        return game_reference.split("'")[-2].split(".")[0]
-    else:
-        return game_reference
-
-
-def format_folder_path(game_reference):
-    """
-    This function removes the asset name if a game reference is pasted in.
-
-    :param str game_reference: The game reference copied to the clipboard from the unreal asset.
-    :return str: The formatted game folder path.
-    """
-    game_reference = game_reference.replace('\\', '/').replace(r'\\', '/').replace('//', '/')
-    if game_reference[-1] == "'":
-        asset_name = format_asset_path(game_reference).split('/')[-1]
-        return format_asset_path(game_reference).replace(asset_name, '')
-    else:
-        return game_reference
-
-
-def auto_format_unreal_mesh_folder_path(self, value):
-    """
-    This function is called every time the unreal mesh folder path is updated.
-
-    :param object self: This is a reference to the property group class this functions in appended to.
-    :param object value: The value of the property group class this update function is assigned to.
-    """
-    formatted_value = format_folder_path(self.unreal_mesh_folder_path)
-    if self.unreal_mesh_folder_path != formatted_value:
-        self.unreal_mesh_folder_path = formatted_value
-
-    # Make sure the mesh path to unreal is correct as the engine will
-    # hard crash if passed an incorrect path
-    self.incorrect_unreal_mesh_folder_path = False
-    if self.unreal_mesh_folder_path and not self.unreal_mesh_folder_path.lower().startswith("/game"):
-        self.incorrect_unreal_mesh_folder_path = True
-
-
-def auto_format_unreal_animation_folder_path(self, value):
-    """
-    This function is called every time the unreal animation folder path is updated.
-
-    :param object self: This is a reference to the property group class this functions in appended to.
-    :param object value: The value of the property group class this update function is assigned to.
-    """
-    formatted_value = format_folder_path(self.unreal_animation_folder_path)
-    if self.unreal_animation_folder_path != formatted_value:
-        self.unreal_animation_folder_path = formatted_value
-
-    # Make sure the animation path to unreal is correct as the engine will
-    # hard crash if passed an incorrect path
-    self.incorrect_unreal_animation_folder_path = False
-    if self.unreal_animation_folder_path and not self.unreal_animation_folder_path.lower().startswith("/game"):
-        self.incorrect_unreal_animation_folder_path = True
-
-
-def auto_format_unreal_skeleton_asset_path(self, value):
-    """
-    This function is called every time the unreal skeleton asset path is updated.
-
-    :param object self: This is a reference to the property group class this functions in appended to.
-    :param object value: The value of the property group class this update function is assigned to.
-    """
-    if self.unreal_skeleton_asset_path:
-        formatted_value = format_asset_path(self.unreal_skeleton_asset_path)
-        if self.unreal_skeleton_asset_path != formatted_value:
-            self.unreal_skeleton_asset_path = formatted_value
-
-    # Make sure the skeleton path to unreal is correct as the engine will
-    # hard crash if passed an incorrect path
-    self.incorrect_unreal_skeleton_path = False
-    if self.unreal_skeleton_asset_path and not unreal.asset_exists(self.unreal_skeleton_asset_path):
-        self.incorrect_unreal_skeleton_path = True
-
-
-def auto_format_disk_mesh_folder_path(self, value):
-    """
-    This function is called every time the disk mesh folder path is updated.
-
-    :param object self: This is a reference to the property group class this functions in appended to.
-    :param object value: The value of the property group class this update function is assigned to.
-    """
-    is_relative = True
-    self.incorrect_disk_mesh_folder_path = True
-
-    self.mesh_folder_untitled_blend_file = False
-    if self.disk_mesh_folder_path.startswith('//'):
-        if not bpy.data.filepath:
-            self.mesh_folder_untitled_blend_file = True
-    else:
-        is_relative = False
-
-    # If the path is relative, prevent the UI from displaying it as a wrong
-    # path. We expect the process that's going to use this path to resolve
-    # the path and have an additional validation
-    if is_relative:
-        self.incorrect_disk_mesh_folder_path = False
-
-    # TODO fix relative path speed
-    # os.path.isdir is very slow to check on every UI update. Lets only check if
-    # we are not a relative path
-    elif os.path.isdir(self.disk_mesh_folder_path):
-        self.incorrect_disk_mesh_folder_path = False
-
-
-def auto_format_disk_animation_folder_path(self, value):
-    """
-    This function is called every time the disk animation folder path is updated.
-
-    :param object self: This is a reference to the property group class this functions in appended to.
-    :param object value: The value of the property group class this update function is assigned to.
-    """
-    is_relative = True
-    self.incorrect_disk_animation_folder_path = True
-
-    self.animation_folder_untitled_blend_file = False
-    if self.disk_animation_folder_path.startswith('//'):
-        if not bpy.data.filepath:
-            self.animation_folder_untitled_blend_file = True
-    else:
-        is_relative = False
-
-    # If the path is relative, prevent the UI from displaying it as a wrong
-    # path. We expect the process that's going to use this path to resolve
-    # the path and have an additional validation
-    if is_relative:
-        self.incorrect_disk_animation_folder_path = False
-
-    # os.path.isdir is very slow to check on every UI update. Lets only check
-    # if we are not a relative path
-    elif os.path.isdir(self.disk_animation_folder_path):
-        self.incorrect_disk_animation_folder_path = False
 
 
 def round_keyframes(actions):
@@ -1452,37 +1168,11 @@ def round_keyframes(actions):
     :param list actions: A list of action objects.
     """
     for action in actions:
-        for fcurve in action.fcurves:
+        for fcurve in action_utilities.get_fcurves(action):
             for keyframe_point in fcurve.keyframe_points:
-                keyframe_point.co[0] = round(keyframe_point.co[0])
-
-
-def scale_object(scene_object, scale_factor):
-    """
-    This function scales the provided object by the given scale factor.
-
-    :param object scene_object: The scene object to scale.
-    :param float scale_factor: The amount to proportionally scale the object.
-    """
-    scene_object.scale.x = scene_object.scale.x * scale_factor
-    scene_object.scale.y = scene_object.scale.y * scale_factor
-    scene_object.scale.z = scene_object.scale.z * scale_factor
-
-
-def subtract_lists(list1, list2):
-    """
-    Subtracts each element of two lists.
-
-    :param list list1: The minuend.
-    :param list list2: The subtrahend.
-    :returns: The difference of the lists.
-    :rtype: list
-    """
-    result = []
-    for item1, item2 in zip(list1, list2):
-        result.append(item1 - item2)
-
-    return result
+                # this also moves the handles
+                keyframe_point.co_ui[0] = round(keyframe_point.co[0])
+            fcurve.update()
 
 
 def disable_particles(mesh_object):
@@ -1506,7 +1196,7 @@ def restore_particles(mesh_object, display_options):
     :param bpy.types.Object mesh_object: A mesh object.
     :param dict display_options: The display options to restore.
     """
-    for modifier in mesh_object.modifiers:
+    for modifier in list(mesh_object.modifiers):
         if type(modifier) == bpy.types.ParticleSystemModifier:
             display_option = display_options.get(modifier.name)
             if display_option:
@@ -1562,7 +1252,10 @@ def scale_object_actions(unordered_objects, actions, scale_factor):
             # iterate over any imported actions first this time...
             for action in actions:
                 # iterate through the location curves
-                for fcurve in [fcurve for fcurve in action.fcurves if fcurve.data_path.endswith('location')]:
+                for fcurve in action_utilities.get_fcurves(action):
+                    if not fcurve.data_path.endswith('location'):
+                        continue
+
                     # the location fcurve of the object
                     if fcurve.data_path == 'location':
                         for keyframe_point in fcurve.keyframe_points:
@@ -1618,70 +1311,29 @@ def import_asset(file_path, properties):
     if properties.source_application in ['ue4', 'ue5']:
         import_unreal_asset(file_path)
 
-    clear_undo_history('Asset Import')
-
-
-def clear_undo_history(message):
-    """
-    This function clears blenders undo history by doing a deselect all operation and repeatedly
-    pushing that operation into the undo stack until all previous history is cleared from the undo
-    history.
-
-    :param str message: The message to display in the undo history.
-    """
-    # run this null operator
-    bpy.ops.send2ue.null_operator()
-
-    # repeatedly push the last operator into the undo stack till there are no more undo steps
-    for item in range(0, bpy.context.preferences.edit.undo_steps + 1):
-        bpy.ops.ed.undo_push(message=message)
-
-
-def resolve_path(path):
-    """
-    This function checks if a given path is relative and returns the full
-    path else returns the original path
-
-    :param str path: The input path
-    :return str: The expanded path
-    """
-
-    # Check for a relative path input. Relative paths are represented
-    # by '//' eg. '//another/path/relative/to/blend_file'
-    if path.startswith('//') or path.startswith('./'):
-        # Build an absolute path resolving the relative path from the blend file
-        path = bpy.path.abspath(path.replace("./", "//", 1))
-
-    # Make sure the path has the correct OS separators
-    path = bpy.path.native_pathsep(path)
-
-    return path
-
 
 def unpack_textures():
     """
-    Unpacks the textures from the .blend file if they dont exist on disk, so
-    the images will be included in the fbx export.
+    Writes the textures that only exist inside of the .blend file to the temp folder, so the images will be included in
+    the fbx export. The images stay packed.
 
-    :return list: A dictionary of image names and file paths that where unpacked.
+    :return list[tuple]: The images that use a temporary file, and their original file paths.
     """
-    unpacked_files = {}
+    unpacked_images = []
 
-    # go through each material
-    for material in bpy.data.materials:
-        if material.node_tree:
-            # go through each node
-            for node in material.node_tree.nodes:
-                # check for packed textures
-                if node.type == 'TEX_IMAGE':
-                    image = node.image
-                    if image:
-                        if image.source == 'FILE':
-                            if image.packed_file:
-                                # if the unpacked image does not exist on disk
-                                if not os.path.exists(image.filepath_from_user()):
-                                    # unpack the image
-                                    image.unpack()
-                                    unpacked_files[image.name] = image.filepath_from_user()
+    for image in bpy.data.images:
+        # images that also exist on disk can be used as they are
+        if image.source != 'FILE' or not image.packed_file or os.path.exists(image.filepath_from_user()):
+            continue
 
-    return unpacked_files
+        # images can have the same file name, so give each of them a folder
+        file_name = bpy.path.basename(image.filepath) or bpy.path.clean_name(image.name)
+        file_path = os.path.join(get_session_folder('unpacked_textures'), str(image.session_uid), file_name)
+        os.makedirs(os.path.dirname(file_path), exist_ok=True)
+        with open(file_path, 'wb') as image_file:
+            image_file.write(image.packed_file.data)
+
+        unpacked_images.append((image, image.filepath_raw))
+        image.filepath_raw = file_path
+
+    return unpacked_images

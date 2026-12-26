@@ -35,6 +35,7 @@ class ToolInfo(Enum):
     NAME = 'send2ue'
     APP = 'blender'
     LABEL = 'Send to Unreal'
+    DOCUMENTATION = 'https://poly-hammer.github.io/BlenderTools/send2ue'
     EXPORT_COLLECTION = 'Export'
     COLLECTION_NAMES = [EXPORT_COLLECTION]
     TEMPLATE_VERSION = 1
@@ -82,4 +83,3 @@ class PathModes(Enum):
 class RegexPresets:
     INVALID_NAME_CHARACTERS = r"[^-+\w]+"
     INVALID_SOCKET_CHARACTERS = r"[^-+.\w]+"
-

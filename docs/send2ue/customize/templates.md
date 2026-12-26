@@ -25,3 +25,6 @@ template that has been configured to for LODs. Click `Load` then choose the loca
 
     The properties won't change until the active template is selected from the dropdown. Loading the template
     makes the template available in the dropdown, but does not modify the properties.
+
+Templates are kept in the folder for extensions of your Blender version. To use them in a new version of Blender, load
+them there again, or let Blender copy your settings from the previous version when you start it for the first time.

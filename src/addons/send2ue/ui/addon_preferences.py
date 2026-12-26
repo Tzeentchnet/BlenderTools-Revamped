@@ -2,20 +2,23 @@
 
 import bpy
 from pathlib import Path
-from ..properties import Send2UeAddonProperties, ExtensionFolder
 from ..constants import ToolInfo
-from .. import __package__
+from ..core import features
+from ..properties import Send2UeAddonProperties, ExtensionFolder
+from .. import __package__ as base_package
 
 
 def get_context_attr(context, data_path):
     """Return the value of a context member based on its data path."""
     return context.path_resolve(data_path)
 
+
 def set_context_attr(context, data_path, value):
     """Set the value of a context member based on its data path."""
     owner_path, attr_name = data_path.rsplit('.', 1)
     owner = context.path_resolve(owner_path)
     setattr(owner, attr_name, value)
+
 
 def _draw_add_remove_buttons(
     *,
@@ -35,6 +38,7 @@ def _draw_add_remove_buttons(
     props.list_path = list_path
     props.active_index_path = active_index_path
 
+
 def draw_ui_list(
         layout,
         context,
@@ -48,7 +52,7 @@ def draw_ui_list(
         **kwargs,
 ):
     """
-    This overrides the draw_ui_list function from the generic_ui_list module 
+    This overrides the draw_ui_list function from the generic_ui_list module
     so that we can draw the add and remove buttons for a list in the addon preferences.
     By default, the generic_ui_list module buttons link to ops that receive the scene
     context, which is not what we want in this case. So we had to create new ops that
@@ -94,18 +98,19 @@ def draw_ui_list(
 
 
 class FOLDER_UL_extension_path(bpy.types.UIList):
-    def draw_item(self, context, layout, data, item, icon, active_data, active_prop_name):       
+    def draw_item(self, context, layout, data, item, icon, active_data, active_prop_name):
         row = layout.row()
         row.alert = False
         if item.folder_path and not Path(item.folder_path).exists():
             row.alert = True
         row.prop(item, "folder_path", text="", emboss=False)
 
+
 class SendToUnrealPreferences(Send2UeAddonProperties, bpy.types.AddonPreferences):
     """
     This class creates the settings interface in the send to unreal addon.
     """
-    bl_idname = __package__
+    bl_idname = base_package
 
     def draw(self, context):
         """
@@ -113,52 +118,63 @@ class SendToUnrealPreferences(Send2UeAddonProperties, bpy.types.AddonPreferences
 
         :param context: The context of this interface.
         """
-        row = self.layout.row()
-        row.prop(self, 'quick_access_button')
-        row = self.layout.row()
-        row.prop(self, 'automatically_create_collections')
-        row = self.layout.row()
-        row.label(text='RPC Response Timeout')
-        row.prop(self, 'rpc_response_timeout', text='')
-        row = self.layout.row()
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
 
-        row.label(text="Multicast TTL")
-        row.prop(self, 'multicast_ttl', text='')
-        row = self.layout.row()
-        row.label(text="Multicast Group Endpoint")
-        row.prop(self, 'multicast_group_endpoint', text='')
-        row = self.layout.row()
-        row.label(text="Command Endpoint")
-        row.prop(self, 'command_endpoint', text='')
-        row = self.layout.row()
+        features.draw_link(layout.row(), 'Documentation', ToolInfo.DOCUMENTATION.value)
 
-        row.label(text='Extensions Repo Paths:')
-        row = self.layout.row()
-        draw_ui_list(
-            row,
-            context=bpy.context.preferences.addons[ToolInfo.NAME.value],
-            class_name="FOLDER_UL_extension_path",
-            list_path="preferences.extension_folder_list",
-            active_index_path="preferences.extension_folder_list_active_index",
-            unique_id="extension_folder_list_id",
-            insertion_operators=True
-        ) # type: ignore
-        row = self.layout.row()
-        row.operator('send2ue.reload_extensions', text='Reload All Extensions', icon='FILE_REFRESH')
+        header, body = layout.panel(f'{base_package}_interface')
+        header.label(text='Interface')
+        if body:
+            body.prop(self, 'quick_access_button')
+            body.prop(self, 'show_sidebar_panel')
+            body.prop(self, 'automatically_create_collections')
+
+        header, body = layout.panel(f'{base_package}_connection')
+        header.label(text='Unreal Connection')
+        if body:
+            body.prop(self, 'rpc_response_timeout')
+            body.prop(self, 'multicast_ttl')
+            body.prop(self, 'multicast_group_endpoint')
+            body.prop(self, 'command_endpoint')
+
+        header, body = layout.panel(f'{base_package}_extensions')
+        header.label(text='Extensions Repo Paths')
+        if body:
+            draw_ui_list(
+                body.row(),
+                context=context.preferences.addons[base_package],
+                class_name="FOLDER_UL_extension_path",
+                list_path="preferences.extension_folder_list",
+                active_index_path="preferences.extension_folder_list_active_index",
+                unique_id="extension_folder_list_id",
+                insertion_operators=True
+            )
+            body.operator('send2ue.reload_extensions', text='Reload All Extensions', icon='FILE_REFRESH')
+
+        features.draw_features(layout, self)
+
+classes = [
+    ExtensionFolder,
+    FOLDER_UL_extension_path,
+    SendToUnrealPreferences
+]
+
 
 def register():
     """
     Registers the addon preferences when the addon is enabled.
     """
-    bpy.utils.register_class(ExtensionFolder)
-    bpy.utils.register_class(FOLDER_UL_extension_path)
-    bpy.utils.register_class(SendToUnrealPreferences)
+    for preferences_class in classes:
+        if not preferences_class.is_registered:
+            bpy.utils.register_class(preferences_class)
 
 
 def unregister():
     """
     Unregisters the addon preferences when the addon is disabled.
     """
-    bpy.utils.unregister_class(SendToUnrealPreferences)
-    bpy.utils.unregister_class(FOLDER_UL_extension_path)
-    bpy.utils.unregister_class(ExtensionFolder)
+    for preferences_class in reversed(classes):
+        if preferences_class.is_registered:
+            bpy.utils.unregister_class(preferences_class)

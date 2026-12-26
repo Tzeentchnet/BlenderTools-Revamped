@@ -34,6 +34,8 @@ You name it, and then click `Save Metarig`.
 
 Now I am back in "Source" mode. If I click this delete button, I can remove this template.
 
+The templates that ship with the add-on can't be removed. When you edit one of them, your version is used from then on. The button next to the template then shows an arrow instead, which goes back to the original.
+
 ![7](../../images/ue2rigify/concepts/templates/7.jpg)
 
 Also, you can import templates from an external file. To demonstrate this, I'm going to switch over to another file

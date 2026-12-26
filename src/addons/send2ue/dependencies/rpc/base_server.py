@@ -2,23 +2,31 @@ import os
 import sys
 import abc
 import queue
-import time
 import logging
 import threading
 import tempfile
+from concurrent.futures import Future, TimeoutError as FutureTimeoutError
 from http import HTTPStatus
 from pathlib import Path
 from xmlrpc.server import SimpleXMLRPCServer, SimpleXMLRPCRequestHandler
 
-# importlib machinery needs to be available for importing client modules
-from importlib.machinery import SourceFileLoader
-
 logger = logging.getLogger(__name__)
 
 EXECUTION_QUEUE = queue.Queue()
-RETURN_VALUE_NAME = 'RPC_SERVER_RETURN_VALUE'
-ERROR_VALUE_NAME = 'RPC_SERVER_ERROR_VALUE'
+DEFAULT_TIME_OUT = 60
 TRACEBACK_FILE = Path(os.environ.get('RPC_TRACEBACK_FILE', Path(tempfile.gettempdir(), 'rpc', 'traceback.log')))
+
+
+def get_time_out():
+    """
+    Gets how long to wait for a call to finish.
+
+    :return int: The number of seconds.
+    """
+    try:
+        return int(os.environ.get('RPC_TIME_OUT', DEFAULT_TIME_OUT)) or DEFAULT_TIME_OUT
+    except ValueError:
+        return DEFAULT_TIME_OUT
 
 
 def run_in_main_thread(callable_instance, *args):
@@ -29,21 +37,19 @@ def run_in_main_thread(callable_instance, *args):
     :param call callable_instance: A callable.
     :return: The return value of any call from the client.
     """
-    timeout = int(os.environ.get('RPC_TIME_OUT', 60))
+    timeout = get_time_out()
+    # every call has its own future, so that the result of one call can never end up in another
+    future = Future()
+    EXECUTION_QUEUE.put((future, callable_instance, args))
 
-    globals().pop(RETURN_VALUE_NAME, None)
-    globals().pop(ERROR_VALUE_NAME, None)
-    EXECUTION_QUEUE.put((callable_instance, args))
-
-    for attempt in range(timeout * 10):
-        if RETURN_VALUE_NAME in globals():
-            return globals().get(RETURN_VALUE_NAME)
-        elif ERROR_VALUE_NAME in globals():
-            raise globals()[ERROR_VALUE_NAME]
-        else:
-            time.sleep(0.1)
-
-    if RETURN_VALUE_NAME not in globals():
+    try:
+        return future.result(timeout)
+    except FutureTimeoutError:
+        # this is also raised if the call itself fails with a timeout
+        if future.done():
+            raise
+        # don't run it later on, when nothing is waiting for it anymore
+        future.cancel()
         raise TimeoutError(
             f'The call "{callable_instance.__name__}" timed out because it hit the timeout limit'
             f' of {timeout} seconds.'
@@ -55,15 +61,21 @@ def execute_queued_calls(*extra_args):
     Runs calls in the execution que till they are gone. Designed to be passed to a
     recurring event in an integration like a timer.
     """
-    while not EXECUTION_QUEUE.empty():
-        if RETURN_VALUE_NAME not in globals():
-            callable_instance, args = EXECUTION_QUEUE.get()
-            try:
-                globals()[RETURN_VALUE_NAME] = callable_instance(*args)
-            except Exception as error:
-                # store the error in the globals and re-raise it
-                globals()[ERROR_VALUE_NAME] = error
-                raise error
+    while True:
+        try:
+            future, callable_instance, args = EXECUTION_QUEUE.get_nowait()
+        except queue.Empty:
+            return
+
+        # skip the calls that timed out
+        if not future.set_running_or_notify_cancel():
+            continue
+
+        try:
+            future.set_result(callable_instance(*args))
+        except Exception as error:
+            # this gets raised in the thread that is waiting for the result, and then reported to the client
+            future.set_exception(error)
 
 
 class AuthenticatedRequestHandler(SimpleXMLRPCRequestHandler):
@@ -103,8 +115,8 @@ class AuthenticatedRequestHandler(SimpleXMLRPCRequestHandler):
             self.report_401()
 
     def _dispatch(self, method, params):
-        try: 
-            return self.server.funcs[method](*params) # type: ignore
+        try:
+            return self.server.funcs[method](*params)  # type: ignore
         except Exception as error:
             import traceback
             traceback.print_exc()
@@ -114,11 +126,10 @@ class AuthenticatedRequestHandler(SimpleXMLRPCRequestHandler):
                 os.makedirs(TRACEBACK_FILE.parent, exist_ok=True)
                 with open(TRACEBACK_FILE, 'w') as file:
                     file.write(f'Error from server:\n{traceback.format_exc()}')
-            except PermissionError:
+            except OSError:
                 pass
 
             raise error
-         
 
 class BaseServer(SimpleXMLRPCServer):
     def __init__(self, *args, **kwargs):
@@ -204,11 +215,12 @@ class BaseRPCServer:
             if path not in sys.path:
                 sys.path.append(path)
 
-        # run the function code
-        exec(code)
-        callable_instance = locals().copy().get(callable_name)
+        # run the function code in its own namespace, and get the function from it
+        namespace = {'__name__': f'rpc_{callable_name}', '__builtins__': __builtins__}
+        exec(code, namespace)
+        callable_instance = namespace.get(callable_name)
 
-        # grab it from the locals and register it with the server
+        # register it with the server
         if callable_instance:
             if self.is_thread:
                 self.server.register_function(
@@ -239,6 +251,14 @@ class BaseRPCServerThread(threading.Thread, BaseRPCServer):
         Overrides the run method.
         """
         self.server.serve_forever()
+
+    def stop(self):
+        """
+        Stops the server and frees its port.
+        """
+        self.server.shutdown()
+        self.server.server_close()
+        self.join()
 
     @abc.abstractmethod
     def thread_safe_call(self, callable_instance, *args):
@@ -300,7 +320,7 @@ class BaseRPCServerManager:
 
             # kill the server in the thread
             if self.server_thread:
-                self.server_thread.server.shutdown()
-                self.server_thread.join()
+                self.server_thread.stop()
+                self.server_thread = None
 
             logger.info(f'RPC server "{self.name}" has shutdown.')

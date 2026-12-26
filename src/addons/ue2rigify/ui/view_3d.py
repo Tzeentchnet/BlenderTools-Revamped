@@ -1,144 +1,147 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import bpy
-from ..constants import Template, Modes
+
+from ..constants import Modes, NODE_MODES, Template, ToolInfo
+from ..core import features, templates, utilities
+
+_key_map_items = []
 
 
-class UE_RIGIFY_PT_RigTemplatePanel(bpy.types.Panel):
+class UE2RIGIFY_PT_toolkit(bpy.types.Panel):
     """
     This class defines the user interface for the panel in the tab in the 3d view
     """
     bl_label = 'UE to Rigify Toolkit'
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = 'UE to Rigify'
+    bl_category = ToolInfo.LABEL.value
 
     def draw(self, context):
         """
-        This function overrides the draw method in the Panel class. The draw method is the function that
-        defines the user interface layout and gets updated routinely.
+        Draws the panel.
 
-        :param object context: The 3d view context.
+        :param Context context: The 3d view context.
         """
-        properties = bpy.context.scene.ue2rigify
+        properties = context.scene.ue2rigify
         layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
 
-        # source rig selector
-        box = layout.box()
-        row = box.row()
-        row = row.split(factor=0.90, align=True)
-        row.prop(properties, 'source_rig', text='Source')
+        if not utilities.is_rigify_enabled():
+            column = layout.column()
+            column.alert = True
+            features.draw_text(column, 'The Rigify add-on is disabled', icon=features.get_icon('ERROR'), width=35)
+            layout.operator('preferences.addon_enable', text='Enable Rigify').module = 'rigify'
+            return
 
-        # display an error message if rigify is not active
-        rigify_enabled = bpy.context.preferences.addons.get('rigify')
-        if not rigify_enabled:
-            row = layout.row()
-            row.alert = True
-            row.label(text='Activate the Rigify addon!')
+        is_new = properties.selected_rig_template == Template.CREATE_NEW
+        mode = properties.previous_mode
 
-        # enable the layout if an armature is selected
+        row = layout.row()
+        # everything that is generated belongs to this rig
+        row.enabled = mode == Modes.SOURCE.name
+        row.prop(properties, 'source_rig')
+
         layout = layout.column()
         layout.enabled = bool(properties.source_rig)
+        if not properties.selected_rig_template:
+            # the template was removed since the file was saved
+            features.draw_text(
+                layout,
+                'The template of this file does not exist anymore',
+                icon=features.get_icon('WARNING'),
+                width=35
+            )
+            layout.operator('ue2rigify.set_default')
+            return
 
-        # template dropdown
-        row = layout.row()
-        row.label(text='Template:')
-        if properties.selected_rig_template in [
-            Template.DEFAULT_MALE_TEMPLATE,
-            Template.DEFAULT_FEMALE_TEMPLATE,
-            'create_new'
-        ]:
+        row = layout.row(align=True)
+        row.prop(properties, 'selected_rig_template')
+        if not is_new and templates.is_edited(properties.selected_rig_template):
+            is_bundled = templates.is_bundled(properties.selected_rig_template)
+            row.operator('ue2rigify.remove_rig_template', text='', icon='LOOP_BACK' if is_bundled else 'TRASH')
+        if not is_new:
+            layout.prop(properties, 'selected_mode')
+
+        layout.separator()
+        if mode == Modes.METARIG.name:
+            if is_new:
+                layout.prop(properties, 'selected_starter_metarig_template')
+                layout.prop(properties, 'new_template_name')
+            self.draw_button(layout, 'ue2rigify.save_metarig', 'FILE_TICK')
+
+        elif mode in NODE_MODES:
+            self.draw_button(layout, 'ue2rigify.save_rig_nodes', 'FILE_TICK')
+
+        elif mode == Modes.CONTROL.name:
+            layout.prop(properties, 'bake_every_bone')
             row = layout.row()
-            row.prop(properties, 'selected_rig_template', text='')
+            row.scale_y = 1.5
+            row.operator('ue2rigify.revert_to_source_rig', icon='LOOP_BACK')
+            row.operator('ue2rigify.bake_from_rig_to_rig', icon='ACTION')
+
         else:
-            row = layout.split(factor=0.90, align=True)
-            row.prop(properties, 'selected_rig_template', text='')
-            row.operator('ue2rigify.remove_rig_template', icon='PANEL_CLOSE')
+            layout.prop(properties, 'overwrite_control_animations')
+            self.draw_button(layout, 'ue2rigify.convert_to_control_rig', 'ARMATURE_DATA')
 
-        # mode dropdown
-        if properties.selected_rig_template != 'create_new':
-            row = layout.row()
-            row.label(text='Mode:')
-            row = layout.row()
-            row.prop(properties, 'selected_mode', text='')
-
-        if properties.selected_rig_template == '':
-            row.operator('ue2rigify.set_default')
-
-        box = layout.box()
-        row = box.row()
-        row.label(text='Rig Template Editor', icon='TOOL_SETTINGS')
-
-        # edit the metarig
-        if properties.selected_mode == Modes.METARIG.name:
-
-            row = box.row()
-
-            # creating a new metarig
-            if properties.selected_rig_template == 'create_new':
-                row = box.row()
-                row.prop(properties, 'selected_starter_metarig_template', text='Metarig')
-                row = box.row()
-                row.prop(properties, 'new_template_name', text='Name')
-                row = box.row()
-                row.enabled = properties.new_template_name != ''
-
-            row.operator('ue2rigify.save_metarig')
-
-        # edit nodes mode
-        if properties.selected_mode in [Modes.FK_TO_SOURCE.name, Modes.SOURCE_TO_DEFORM.name]:
-            row = box.row()
-            row.operator('ue2rigify.save_rig_nodes')
-
-        # control mode
-        if properties.selected_mode == Modes.CONTROL.name:
-            row = box.row()
-            row.prop(properties, 'bake_every_bone')
-            row = box.row()
-            row.scale_y = 2.0
-            row.operator('ue2rigify.revert_to_source_rig')
-            row.operator('ue2rigify.bake_from_rig_to_rig', text='Bake')
-
-        # source mode
-        if properties.selected_mode == Modes.SOURCE.name:
-            row = box.row()
-            row.prop(properties, 'overwrite_control_animations', text='Overwrite Animation')
-            row = box.row()
-            row.scale_y = 2.0
-            row.operator('ue2rigify.convert_to_control_rig', text='Convert')
+    @staticmethod
+    def draw_button(layout, operator, icon):
+        """
+        Draws the main button of a mode.
+        """
+        row = layout.row()
+        row.scale_y = 1.5
+        row.operator(operator, icon=icon)
 
 
-class VIEW3D_PIE_MT_CreateNodes(bpy.types.Menu):
-    bl_label = 'Create Nodes'
-    bl_idname = 'VIEW3D_PIE_MT_CreateNodes'
+class UE2RIGIFY_MT_link_bones(bpy.types.Menu):
+    """
+    This class defines the pie menu that links the selected bones
+    """
+    bl_label = 'Link Bones'
 
     def draw(self, context):
         """
-        This function overrides the draw method in the Menu class. The draw method is the function that
-        defines the user interface layout and gets updated routinely.
+        Draws the pie menu.
 
-        :param object context: The 3d view context.
+        :param Context context: The 3d view context.
         """
-        layout = self.layout
-        pie = layout.menu_pie()
-
-        # pie menu operators
+        pie = self.layout.menu_pie()
         pie.operator('ue2rigify.create_nodes_from_selected_bones')
         pie.operator('ue2rigify.create_link_from_selected_bones')
 
 
+classes = [
+    UE2RIGIFY_PT_toolkit,
+    UE2RIGIFY_MT_link_bones
+]
+
+
 def register():
     """
-    Registers the view 3d panel when the addon is enabled.
+    Registers the user interface of the 3d view when the addon is enabled.
     """
-    if not hasattr(bpy.types, UE_RIGIFY_PT_RigTemplatePanel.__name__):
-        bpy.utils.register_class(UE_RIGIFY_PT_RigTemplatePanel)
+    for view_class in classes:
+        bpy.utils.register_class(view_class)
+
+    # Blender has no key configurations in the background
+    key_config = bpy.context.window_manager.keyconfigs.addon
+    if key_config:
+        # the operator only works while the links are edited. In other modes the shortcut keeps its normal function
+        key_map = key_config.keymaps.new(name='Pose')
+        key_map_item = key_map.keymap_items.new('ue2rigify.link_pie_menu', 'ONE', 'PRESS', alt=True)
+        _key_map_items.append((key_map, key_map_item))
 
 
 def unregister():
     """
-    Unregisters the view 3d panel when the addon is disabled.
+    Unregisters the user interface of the 3d view when the addon is disabled.
     """
-    if hasattr(bpy.types, UE_RIGIFY_PT_RigTemplatePanel.__name__):
-        bpy.utils.unregister_class(UE_RIGIFY_PT_RigTemplatePanel)
+    for key_map, key_map_item in _key_map_items:
+        key_map.keymap_items.remove(key_map_item)
+    _key_map_items.clear()
 
+    for view_class in reversed(classes):
+        if view_class.is_registered:
+            bpy.utils.unregister_class(view_class)

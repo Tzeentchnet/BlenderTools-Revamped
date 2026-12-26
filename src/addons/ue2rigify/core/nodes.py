@@ -1,1225 +1,619 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+"""
+The node tree in which the links between the bones are edited.
+
+Every socket stands for a bone. The outputs belong to the rig that is constrained, and the inputs to the rig that it
+follows.
+"""
 
 import re
-import sys
+
 import bpy
-import nodeitems_utils
 
-from . import scene
-from . import utilities
-from ..ui import node_editor
-from ..constants import Nodes, Modes, Rigify
-from bpy.types import NodeTree, NodeSocket
-from nodeitems_utils import NodeItem
+from . import constraints, templates, utilities
+from ..constants import Modes, NODE_MODES, Nodes, Rigify
 
-addon_key_maps = []
-pie_menu_classes = []
-node_tree_classes = []
-node_classes = []
+# the bones of the control rig that make sense to link
+CONTROL_BONES_REGEX = {
+    Modes.FK_TO_SOURCE.name: re.compile(r'^(?!VIS|DEF|ORG|MCH|ik)'),
+    Modes.SOURCE_TO_DEFORM.name: re.compile(r'(DEF|ORG-eye|root)')
+}
+
+# the nodes and links that the constraints were made for
+_applied_state = None
 
 
-def get_socket_names(rig_object, regex=None):
+# ---------------- node types ----------------
+class BoneRemappingNodes(bpy.types.NodeTree):
+    """Links the bones of the source rig and the control rig"""
+    bl_idname = Nodes.TREE_TYPE
+    bl_label = Nodes.TREE_NAME
+    bl_icon = 'NODETREE'
+
+    @classmethod
+    def get_from_context(cls, context):
+        """
+        Gets what a node editor of this type shows, so that the user doesn't have to look for the node tree.
+        """
+        return get_node_tree(), None, None
+
+    def update(self):
+        """
+        Is called by Blender every time that the nodes or links change.
+        """
+        schedule_update()
+
+
+class BoneNodeSocket(bpy.types.NodeSocket):
+    """Stands for a bone"""
+    bl_idname = Nodes.SOCKET_TYPE
+    bl_label = 'Bone Node Socket'
+
+    def draw(self, context, layout, node, text):
+        """
+        Draws the name of the bone, and which bone it is linked to.
+        """
+        if self.is_linked and not self.is_output:
+            text = f'{self.links[0].from_socket.name}  →  {self.name}'
+        layout.label(text=text)
+
+    def draw_color(self, context, node):
+        """
+        Gets the color of the socket, which is different for the source rig object.
+        """
+        if self.name == Nodes.OBJECT_SOCKET:
+            return 1.0, 0.627, 0.0, 0.75
+        return self.draw_color_simple()
+
+    @classmethod
+    def draw_color_simple(cls):
+        """
+        Gets the default color of the socket.
+        """
+        return 0.314, 0.784, 1.0, 0.5
+
+
+class BoneRemappingNode(bpy.types.Node):
+    """Has sockets for bones of one of the rigs"""
+    bl_idname = Nodes.NODE_TYPE
+    bl_label = 'Bones'
+    bl_icon = 'BONE_DATA'
+    bl_width_default = 200
+
+    @classmethod
+    def poll(cls, node_tree):
+        """
+        Checks if the node can be added to the node tree.
+        """
+        return node_tree.bl_idname == Nodes.TREE_TYPE
+
+    def draw_label(self):
+        """
+        Gets the label for nodes that the user didn't give one.
+        """
+        return self.name
+
+
+# ---------------- reading ----------------
+def get_node_tree(create=False):
     """
-    This function gets a list of sockets provided a blender object with bones and an optional regex to filter out
-    certain bone names.
+    Gets the node tree.
 
-    :param object rig_object: A blender object that contains armature data.
-    :param object regex: A list of node socket names.
-    :return list: A list of inputs.
+    :param bool create: Whether to make the node tree when it doesn't exist.
+    :return NodeTree: The node tree, or None.
     """
-    node_socket_names = []
-    if rig_object:
-        for bone in rig_object.data.bones:
-            if regex:
-                if regex.search(bone.name):
-                    node_socket_names.append(bone.name)
-            else:
-                node_socket_names.append(bone.name)
-
-    return node_socket_names
-
-
-def get_inputs(rig_object, socket_names, properties):
-    """
-    This function gets the outputs from a given socket list based on the current mode and object name.
-
-    :param object rig_object: A blender object that contains armature data.
-    :param list socket_names: A list of node socket names.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :return list: A list of inputs.
-    """
-    inputs = []
-
-    # get the bone inputs based on the rig object name and current mode
-    if properties.selected_mode == Modes.FK_TO_SOURCE.name:
-        if rig_object.name == properties.source_rig.name:
-            inputs = socket_names
-
-    if properties.selected_mode == Modes.SOURCE_TO_DEFORM.name:
-        if rig_object.name == Rigify.CONTROL_RIG_NAME:
-            inputs = socket_names
-
-    return inputs
-
-
-def get_outputs(rig_object, socket_names, properties):
-    """
-    This function gets the outputs from a given socket list based on the current mode and object name.
-
-    :param object rig_object: A blender object that contains armature data.
-    :param list socket_names: A list of node socket names.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :return list: A list of outputs.
-    """
-    outputs = []
-
-    # get the bone outputs based on the rig object name and current mode
-    if properties.selected_mode == Modes.FK_TO_SOURCE.name:
-        if rig_object.name == Rigify.CONTROL_RIG_NAME:
-            outputs = socket_names
-
-    if properties.selected_mode == Modes.SOURCE_TO_DEFORM.name:
-        if rig_object.name == properties.source_rig.name:
-            outputs = socket_names
-
-    return outputs
-
-
-def get_mirrored_socket_names(control_socket, source_socket, properties):
-    """
-    This function gets the x-axis mirrored names of the provided bones.
-
-    :param object control_socket: A socket that represents a bone on a control rig.
-    :param object source_socket: A socket that represents a bone on a source rig.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :return tuple: A tuple of the control socket name and source socket name as strings.
-    """
-    control_rig_object = bpy.data.objects.get(Rigify.CONTROL_RIG_NAME)
-    source_rig_object = bpy.data.objects.get(properties.source_rig.name)
-
-    mirrored_control_socket = ''
-    mirrored_source_socket = ''
-
-    # get the mirrored bone names based on the rig type and the tokens in the bone name
-    if properties.left_x_mirror_token and properties.right_x_mirror_token:
-        if Rigify.RIGHT_TOKEN in control_socket.name:
-            mirrored_control_socket = control_socket.name.replace(Rigify.RIGHT_TOKEN, Rigify.LEFT_TOKEN)
-            mirrored_source_socket = source_socket.name.replace(
-                properties.right_x_mirror_token,
-                properties.left_x_mirror_token
-            )
-        if Rigify.LEFT_TOKEN in control_socket.name:
-            mirrored_control_socket = control_socket.name.replace(Rigify.LEFT_TOKEN, Rigify.RIGHT_TOKEN)
-            mirrored_source_socket = source_socket.name.replace(
-                properties.left_x_mirror_token,
-                properties.right_x_mirror_token
-            )
-
-        # get these bones by their names
-        control_bone = control_rig_object.pose.bones.get(mirrored_control_socket)
-        source_bone = source_rig_object.pose.bones.get(mirrored_source_socket)
-
-        # if the bones exist return them
-        if control_bone and source_bone:
-            return mirrored_control_socket, mirrored_source_socket
-
-    return None, None
-
-
-def get_node_tree():
-    """
-    Gets or creates a new node tree by its name in the properties.
-
-    :return object: node tree object
-    """
-    bone_mapping_node_tree = bpy.data.node_groups.get(Nodes.BONE_TREE_NAME)
-    if not bone_mapping_node_tree:
-        bone_mapping_node_tree = bpy.data.node_groups.new(
-            Nodes.BONE_TREE_NAME,
-            Nodes.BONE_TREE_NAME.replace(' ', '')
-        )
-
-    return bone_mapping_node_tree
+    for node_tree in bpy.data.node_groups:
+        if node_tree.bl_idname == Nodes.TREE_TYPE:
+            return node_tree
+    if create:
+        return bpy.data.node_groups.new(Nodes.TREE_NAME, Nodes.TREE_TYPE)
 
 
 def get_node_data():
     """
-    Gets all the node instances from the node tree and stores their attributes in a dictionary.
+    Gets the attributes of all nodes.
 
-    :return list: A list of dictionaries that contain node attributes.
-    """
-    node_tree = bpy.data.node_groups.get(Nodes.BONE_TREE_NAME)
-    node_tree_data = []
-    if node_tree:
-        for node in node_tree.nodes:
-            node_data = {}
-
-            # get the parent name and then remove the parent
-            if node.parent:
-                node_data['parent'] = node.parent.name
-                node.parent = None
-
-            # if the node is a frame
-            if node.type == 'FRAME':
-                node_data['shrink'] = node.shrink
-                node_data['label_size'] = node.label_size
-                if node.text:
-                    node_data['text'] = node.text.name
-
-            node_data['name'] = node.name
-            node_data['label'] = node.label
-            node_data['color'] = (node.color.r, node.color.g, node.color.b)
-            node_data['use_custom_color'] = node.use_custom_color
-            node_data['location'] = (node.location.x, node.location.y)
-            node_data['width'] = node.width
-            node_data['height'] = node.height
-            node_data['type'] = node.type
-            node_data['inputs'] = [node_input.name for node_input in node.inputs]
-            node_data['outputs'] = [node_output.name for node_output in node.outputs]
-            node_data['mode'] = bpy.context.scene.ue2rigify.previous_mode
-
-            # after all the transforms of been saved reattach the parent
-            node_parent = node_data.get('parent')
-            if node_parent:
-                node.parent = node_tree.nodes.get(node_parent)
-
-            node_tree_data.append(node_data)
-
-    return node_tree_data
-
-
-def get_links_data(reverse=False):
-    """
-    Gets all the links from the node tree and store their attributes in a dictionary.
-
-    :param bool reverse: If true it flips the from and to nodes and sockets
-    :return list: A list of dictionaries that contain link attributes.
+    :return list[dict]: The attributes of the nodes.
     """
     node_tree = get_node_tree()
-    node_tree_links = []
+    if not node_tree:
+        return []
 
-    for link in node_tree.links:
-        if reverse:
-            node_tree_links.append({
-                'from_node': link.to_node.name,
-                'to_node': link.from_node.name,
-                'from_socket': link.to_socket.name,
-                'to_socket': link.from_socket.name
-            })
-        else:
-            node_tree_links.append({
-                'from_node': link.from_node.name,
-                'to_node': link.to_node.name,
-                'from_socket': link.from_socket.name,
-                'to_socket': link.to_socket.name
-            })
-
-    return node_tree_links
-
-
-def get_top_node_position():
-    """
-    Gets the top node position from the node tree.
-
-    :return int: The y location for the top node
-    """
-    node_tree = get_node_tree()
-    top_position = 0
-
+    node_data = []
     for node in node_tree.nodes:
-        position = node.location.y + node.height + 20
-        if position > top_position:
-            top_position = position
-
-    return top_position
-
-
-def set_active_node_tree(node_tree):
-    """
-    Sets the given node tree object to the active node tree in any area on the current screen.
-
-    :param object node_tree: A node tree object.
-    """
-    if bpy.context.screen:
-        for area in bpy.context.screen.areas:
-            if area.ui_type == Nodes.BONE_TREE_NAME.replace(' ', ''):
-                for space in area.spaces:
-                    if space.type == 'NODE_EDITOR':
-                        space.node_tree = node_tree
-
-
-def create_pie_menu_hot_key(pie_menu_class, key, category, alt=True):
-    """
-    Creates the pie menu hot keys and saves the keymap to be remove later.
-
-    :param class pie_menu_class: A reference to the pie menu class.
-    :param str key: The blender identifier for which key to use.
-    :param str category: The category where the keymap will be created in preferences > keymaps
-    :param bool alt: Whether or not to use the alt key.
-    """
-    if pie_menu_class not in pie_menu_classes:
-        # register the new pie menu
-        bpy.utils.register_class(pie_menu_class)
-
-        # get an existing key map or create a new one
-        key_maps = bpy.context.window_manager.keyconfigs.addon.keymaps
-        key_map = key_maps.get(category)
-        if not key_map:
-            key_map = key_maps.new(name=category)
-
-        # add a key map instance with a hot key that invokes a pie menu
-        key_map_instance = key_map.keymap_items.new('wm.call_menu_pie', key, 'PRESS', alt=alt)
-
-        # specify which pie menu to invoke
-        key_map_instance.properties.name = pie_menu_class.bl_idname
-
-        # save the references to pie menu class and key map so they can be deleted later
-        pie_menu_classes.append(pie_menu_class)
-        addon_key_maps.append(key_map)
-
-
-def remove_node_setup():
-    """
-    Removes the entire node tree and all its nodes from the node editor.
-    """
-    node_groups = bpy.data.node_groups
-
-    # set the active node tree to none
-    set_active_node_tree(None)
-
-    # remove all the node groups
-    for node_group in node_groups:
-        if node_group.bl_idname == Nodes.BONE_TREE_NAME.replace(' ', ''):
-            for node in node_group.nodes:
-                node_group.nodes.remove(node)
-            node_groups.remove(node_group)
-
-
-def remove_duplicate_socket_links():
-    """
-    Goes through the links in the node tree and removes a linked socket pair that is the same.
-
-    :return bool: True or False whether or not a link was removed.
-    """
-    linked_sockets = []
-    removed_sockets = False
-
-    # get the node tree and sockets
-    rig_node_tree = bpy.data.node_groups.get(Nodes.BONE_TREE_NAME)
-    if rig_node_tree:
-        if rig_node_tree.links:
-            linked_sockets = [(link.from_socket.name, link.to_socket.name.replace('DEF', '')) for link in rig_node_tree.links]
-
-        # check to see if the linked sockets already exist
-        for link in rig_node_tree.links:
-            socket_pair = link.from_socket.name, link.to_socket.name.replace('DEF', '')
-
-            if linked_sockets.count(socket_pair) > 1:
-                rig_node_tree.links.remove(link)
-                linked_sockets.remove(socket_pair)
-                removed_sockets = True
-
-    return removed_sockets
-
-
-def remove_socket_links_to_null_bones(properties):
-    """
-    Removes a link that has a socket that contains a bone name that doesn't exist.
-
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    :return bool: True or False whether or not a link was removed.
-    """
-    # get the rig objects
-    control_rig = bpy.data.objects.get(Rigify.CONTROL_RIG_NAME)
-    source_rig = properties.source_rig
-    removed_sockets = False
-
-    # get the node tree and sockets
-    rig_node_tree = bpy.data.node_groups.get(Nodes.BONE_TREE_NAME)
-    if rig_node_tree:
-        linked_sockets = [(link.from_socket.name, link.to_socket.name) for link in rig_node_tree.links]
-
-        # check to see if the linked sockets already exist
-        for link in rig_node_tree.links:
-            socket_pair = link.from_socket.name, link.to_socket.name
-
-            # dont remove the link if the socket pair has an object in it
-            if 'object' in socket_pair:
-                continue
-
-            # check if the socket names in the links are bones that exist on the rigs
-            if control_rig and source_rig:
-                from_source_bone = source_rig.pose.bones.get(socket_pair[0])
-                to_source_bone = source_rig.pose.bones.get(socket_pair[1])
-
-                from_control_bone = control_rig.pose.bones.get(socket_pair[0])
-                to_control_bone = control_rig.pose.bones.get(socket_pair[1])
-
-                # if the both bones are in neither of the rigs remove the link
-                if not ((from_source_bone or to_source_bone) and (from_control_bone or to_control_bone)):
-                    rig_node_tree.links.remove(link)
-                    linked_sockets.remove(socket_pair)
-                    removed_sockets = True
-
-    return removed_sockets
-
-
-def remove_node_socket_from_node_data(node_data, node_name, socket_name):
-    """
-    This function removes a given socket from a given node from the provided node data, then returns the modified
-    dictionary.
-
-    :param list node_data: A list of dictionaries that contain node attributes.
-    :param str node_name: The name of the node that will have its socket removed.
-    :param str socket_name: The name of the socket that will be removed.
-    :return list: The modified list of dictionaries that contain node attributes.
-    """
-    for node in node_data:
-        if node['name'] == node_name:
-            if socket_name in node['inputs']:
-                node['inputs'].remove(socket_name)
-
-                # if the are no more outputs delete the node
-                if len(node['inputs']) == 0:
-                    node_data.remove(node)
-                    break
-
-            if socket_name in node['outputs']:
-                node['outputs'].remove(socket_name)
-
-                # if the are no more outputs delete the node
-                if len(node['outputs']) == 0:
-                    node_data.remove(node)
-                    break
-
+        data = {
+            'name': node.name,
+            'label': node.label,
+            'color': list(node.color),
+            'use_custom_color': node.use_custom_color,
+            'location': list(node.location_absolute),
+            'width': node.width,
+            'height': node.height,
+            'type': node.type,
+            'inputs': [socket.name for socket in node.inputs],
+            'outputs': [socket.name for socket in node.outputs],
+            'mode': bpy.context.scene.ue2rigify.previous_mode
+        }
+        if node.parent:
+            data['parent'] = node.parent.name
+        if node.type == 'FRAME':
+            data['shrink'] = node.shrink
+            data['label_size'] = node.label_size
+            if node.text:
+                data['text'] = node.text.name
+        node_data.append(data)
     return node_data
 
 
-def remove_link_from_link_data(links_data, node_name, socket_name):
+def get_link_data(links=None):
     """
-    This function removes a link a from the provided links data given a node name and node socket.
+    Gets the links between the nodes.
 
-    :param list links_data: A list of dictionaries that contains link attributes.
-    :param str node_name: The name of the node that will have its link removed.
-    :param str socket_name: The name of the socket will have its link removed.
-    :return dict: The modified dictionary of links with their attributes.
+    :param list[NodeLink] links: The links. Uses all links if not given.
+    :return list[dict]: The links.
     """
-    for index, link in enumerate(links_data):
-        if node_name in link.values() and socket_name in link.values():
-            links_data.pop(index)
+    if links is None:
+        node_tree = get_node_tree()
+        links = node_tree.links if node_tree else []
 
-    return links_data
+    return [{
+        'from_node': link.from_node.name,
+        'to_node': link.to_node.name,
+        'from_socket': link.from_socket.name,
+        'to_socket': link.to_socket.name
+    } for link in links]
 
 
-def remove_added_node_class(classes):
+def is_output_rig(rig, mode):
     """
-    This function unregisters all the registered node classes from blender.
+    Checks on which side of the links the rig is.
 
-    :param list classes: A list of class references that will be unregistered.
+    :param Object rig: The source rig or the control rig.
+    :param str mode: One of the modes with links.
+    :return bool: Whether the bones of the rig are outputs. Otherwise, they are inputs.
     """
-    properties = bpy.context.scene.ue2rigify
-    remove_node_setup()
-
-    for cls in classes:
-        bpy.utils.unregister_class(cls)
+    is_source_rig = rig == bpy.context.scene.ue2rigify.source_rig
+    return is_source_rig == (mode == Modes.SOURCE_TO_DEFORM.name)
 
 
-def remove_node_categories():
+def get_linkable_bones(rig, mode):
     """
-    Removes the node category that is defined in the addon's properties.
+    Gets the bones that can be linked in a mode.
+
+    :param Object rig: The source rig or the control rig.
+    :param str mode: One of the modes with links.
+    :return list[str]: The names of the bones.
     """
-    try:
-        nodeitems_utils.unregister_node_categories(
-            utilities.set_to_bl_idname(Nodes.BONE_TREE_NAME).upper()
-        )
-    except KeyError:
-        pass
+    names = [bone.name for bone in rig.data.bones]
+    if rig == bpy.context.scene.ue2rigify.source_rig:
+        return names
+    return [name for name in names if CONTROL_BONES_REGEX[mode].search(name)]
 
 
-def instantiate_node(node_data):
+# ---------------- creating ----------------
+def get_node_name(rig, bone_name):
     """
-    This function instantiates a node given its attributes in a dictionary.
+    Gets the name of a node.
 
-    :param dict node_data: A dictionary of node attributes.
-    :return object: A node object
+    :param Object rig: The source rig or the control rig.
+    :param str bone_name: The bone that the node is named after.
+    :return str: The name.
     """
-    # get the node tree instance
-    node_tree = get_node_tree()
+    if bone_name == Nodes.OBJECT_SOCKET:
+        return 'Source Rig Object'
+    kind = 'Source' if rig == bpy.context.scene.ue2rigify.source_rig else 'Control'
+    return f'{kind} Rig {bone_name}'
 
-    # set this node tree to the active node tree in the dropdown
-    set_active_node_tree(node_tree)
 
-    # if a node class is given instantiate that class
-    if node_data.get('node_class'):
-        node = node_tree.nodes.new(node_data['node_class'].bl_idname)
+def create_node(node_data):
+    """
+    Creates a node.
 
-    # otherwise instantiate a frame
-    else:
-        node = node_tree.nodes.new('NodeFrame')
-
-    # set all the node attributes that are provided
-    shrink = node_data.get('shrink')
-    if shrink is not None:
-        node.shrink = True
-
-    use_custom_color = node_data.get('use_custom_color')
-    if use_custom_color is not None:
-        node.use_custom_color = use_custom_color
-
-    name = node_data.get('name')
-    if name:
-        node.name = name
-
-    label = node_data.get('label')
-    if label:
-        node.label = label
-    else:
-        node.label = name
-
-    color = node_data.get('color')
-    if color:
-        node.color = color
-
-    location = node_data.get('location')
-    if location:
-        node.location = location
-
-    label_size = node_data.get('label_size')
-    if label_size:
-        node.label_size = label_size
-
-    width = node_data.get('width')
-    if width:
-        node.width = width
-
-    height = node_data.get('height')
-    if height:
-        node.height = height
-
-    text = node_data.get('text')
-    if text:
-        node.text = bpy.data.texts.get(text)
-
-    parent = node_data.get('parent')
-    if parent:
-        node.parent = node_tree.nodes.get(parent)
-
-    # deselect the new node
+    :param dict node_data: The attributes of the node, where only the name is required.
+    :return Node: The new node.
+    """
+    node_tree = get_node_tree(create=True)
+    node = node_tree.nodes.new('NodeFrame' if node_data.get('type') == 'FRAME' else Nodes.NODE_TYPE)
+    node.name = node_data['name']
     node.select = False
 
+    for attribute in ['label', 'color', 'use_custom_color', 'width', 'height', 'shrink', 'label_size']:
+        if node_data.get(attribute) is not None and hasattr(node, attribute):
+            setattr(node, attribute, node_data[attribute])
+
+    if node_data.get('text'):
+        node.text = bpy.data.texts.get(node_data['text'])
+    if node_data.get('location'):
+        node.location_absolute = node_data['location']
+
+    for socket_name in node_data.get('inputs', []):
+        node.inputs.new(Nodes.SOCKET_TYPE, socket_name)
+    for socket_name in node_data.get('outputs', []):
+        node.outputs.new(Nodes.SOCKET_TYPE, socket_name)
     return node
 
 
-def update_node_tree(node_tree):
+def create_bone_node(rig, bone_names, location):
     """
-    Updates the tracked number of nodes and links in the node tree.
+    Creates a node for bones of a rig.
 
-    :param object node_tree: A node tree object.
+    :param Object rig: The source rig or the control rig.
+    :param list[str] bone_names: The names of the bones.
+    :param tuple location: Where to put the node.
+    :return Node: The new node.
     """
-    # get the properties on every update
-    properties = bpy.context.scene.ue2rigify
-    if remove_duplicate_socket_links():
-        return None
-
-    if remove_socket_links_to_null_bones(properties):
-        return None
-    
-    if not node_tree:
-        return None
-
-    # if the check for updates variable is true
-    if properties.check_node_tree_for_updates:
-
-        # count the nodes and links in the tree and see if a new value should be set.
-        if properties.current_nodes_and_links != len(node_tree.links) + len(node_tree.nodes):
-            # when this property changes
-            properties.current_nodes_and_links = len(node_tree.links) + len(node_tree.nodes)
+    is_output = is_output_rig(rig, bpy.context.scene.ue2rigify.previous_mode)
+    return create_node({
+        'name': get_node_name(rig, bone_names[-1]),
+        'location': location,
+        'outputs' if is_output else 'inputs': bone_names
+    })
 
 
-def create_node_tree_class(classes):
+def create_links(link_data):
     """
-    This function dynamically defines a node tree class from the addon's properties by subclassing type.
+    Links the sockets of existing nodes.
 
-    :param list classes: A list of class references.
+    :param list[dict] link_data: The links.
     """
-    def update(self):
-        """
-        This function overrides the update method in the NodeTree class. This method is automatically called by blender
-        when it detects changes in the node tree.
-
-        :param class self: After this class gets dynamically defined, this becomes the traditional 'self' that is a
-        reference to the class.
-        """
-        update_node_tree(self)
-
-    classes.append(type(
-        Nodes.BONE_TREE_NAME.replace(' ', ''),
-        (NodeTree,),
-        {
-            'bl_idname': Nodes.BONE_TREE_NAME.replace(' ', ''),
-            'bl_label': Nodes.BONE_TREE_NAME,
-            'bl_icon': 'NODETREE',
-            'update': update
-        }
-    ))
-
-
-def create_socket_class(classes):
-    """
-    This function dynamically defines a node tree class from the addon's properties by subclassing type.
-
-    :param list classes: A list of class references.
-    """
-    def draw(self, context, layout, node, socket_name):
-        """
-        This function overrides the draw method in the NodeSocket class. The draw method is the function that defines
-        a user interface layout and gets updated routinely.
-
-        :param class self: After this class gets dynamically defined, this becomes the traditional 'self' that is a
-        reference to the class.
-        :param object context: The current object's context.
-        :param object layout: The current UI on this object
-        :param object node: The node this socket is attached too.
-        :param str socket_name: The name of this socket
-        """
-        if self.is_linked and not self.is_output:
-            from_socket_name = self.links[0].from_socket.name
-            layout.label(text=f'{from_socket_name}  →  {socket_name}')
-        else:
-            layout.label(text=socket_name)
-
-    def draw_color(self, context, node):
-        """
-        This function overrides the draw_color method in the NodeSocket class. The draw_color method defines how the
-        node socket gets colored.
-
-        :param class self: After this class gets dynamically defined, this becomes the traditional 'self' that is a
-        reference to the class.
-        :param object context: The current object's context.
-        :param object node: The node this socket is attached too.
-        :return tuple: A tuple that is the rgba color value of the node socket.
-        """
-        if self.name == 'object':
-            return 1.0, 0.627, 0.0, 0.75
-        else:
-            return 0.314, 0.784, 1.0, 0.5
-
-    classes.append(type(
-        Nodes.NODE_SOCKET_NAME.replace(' ', ''),
-        (NodeSocket,),
-        {
-            'bl_idname': Nodes.NODE_SOCKET_NAME.replace(' ', ''),
-            'bl_label': Nodes.NODE_SOCKET_NAME,
-            'draw': draw,
-            'draw_color': draw_color,
-        }
-    ))
-
-
-def create_socket_links(links_data):
-    """
-    Creates the socket links in the node tree provided a dictionary of links data.
-
-    :param list links_data: A list of dictionaries that contains link attributes.
-    """
-    # get the node tree
     node_tree = get_node_tree()
-
-    # links the nodes using the values in the links data dictionary
-    for link in links_data:
+    for link in link_data:
         from_node = node_tree.nodes.get(link['from_node'])
         to_node = node_tree.nodes.get(link['to_node'])
-
         if from_node and to_node:
             from_socket = from_node.outputs.get(link['from_socket'])
             to_socket = to_node.inputs.get(link['to_socket'])
-
             if from_socket and to_socket:
                 node_tree.links.new(to_socket, from_socket)
 
 
-def create_node_class(node_class_data):
+def populate_node_tree(node_data, link_data):
     """
-    This function dynamically defines a node class from the provided node_class_data dictionary by subclassing type.
+    Creates the node tree, and shows it in the open node editors.
 
-    :param object node_class_data: A dictionary of class attribute names.
-    :return type: A reference to this node class definition.
+    :param list[dict] node_data: The attributes of the nodes.
+    :param list[dict] link_data: The links.
     """
-    def init(self, context):
-        """
-        This function overrides the init method in the Node class. The init method is called when the node is
-        instantiated.
+    global _applied_state
+    remove_node_tree()
+    node_tree = get_node_tree(create=True)
+    for data in node_data:
+        create_node(data)
 
-        :param class self: After this class gets dynamically defined, this becomes the traditional 'self' that is a
-        reference to the class.
-        :param object context: The current object's context.
-        """
-        for socket_name in node_class_data.get('outputs', []):
-            self.outputs.new(Nodes.NODE_SOCKET_NAME.replace(' ', ''), socket_name)
+    # a node can be in the list before its frame
+    for data in node_data:
+        node = node_tree.nodes.get(data['name'])
+        parent = node_tree.nodes.get(data.get('parent', ''))
+        if node and parent:
+            node.parent = parent
+            node.location_absolute = data['location']
 
-        for socket_name in node_class_data.get('inputs', []):
-            self.inputs.new(Nodes.NODE_SOCKET_NAME.replace(' ', ''), socket_name)
-
-    def free(self):
-        """
-        This function overrides the free method in the Node class. The free method is called when the node is
-        deleted.
-
-        :param class self: After this class gets dynamically defined, this becomes the traditional 'self' that is a
-        reference to the class.
-        """
-        update_node_tree(self.rna_type.id_data)
-
-    bl_label = node_class_data['bl_label']
-
-    # dynamically define the node class
-    node_class_definition = type(
-        node_class_data['bl_idname'],
-        (node_editor.BaseRigBonesNode,),
-        {
-            'bl_idname': node_class_data['bl_idname'],
-            'bl_label': bl_label,
-            'bl_icon': 'OBJECT_DATA' if bl_label == Nodes.SOURCE_RIG_OBJECT_NAME else 'BONE_DATA',
-            'init': init,
-            'free': free,
-        }
-    )
-
-    # unregister and remove any duplicate node names
-    for node_class in node_classes:
-        if node_class.bl_label == node_class_definition.bl_label:
-            bpy.utils.unregister_class(node_class)
-            node_classes.remove(node_class)
-
-    # register the new node class
-    bpy.utils.register_class(node_class_definition)
-
-    # add class to the set of node classes
-    node_classes.append(node_class_definition)
-
-    return node_class_definition
+    create_links(link_data)
+    set_active_node_tree(node_tree)
+    _applied_state = get_state()
 
 
-def create_node(node_data, instantiate=True, add_to_category=False):
+def set_active_node_tree(node_tree):
     """
-    This function creates a node based on the provided node data dictionary.
+    Shows the node tree in all node editors of this type.
 
-    :param dict node_data: A dictionary of node attributes.
-    :param bool instantiate: An optional argument to specify whether to instantiate the node or not.
-    :param bool add_to_category: An optional argument to specify whether to categorize the node or not.
-    :return object: A node object
+    :param NodeTree node_tree: A node tree.
+    """
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.ui_type == Nodes.TREE_TYPE:
+                area.spaces.active.node_tree = node_tree
+
+
+def remove_node_tree():
+    """
+    Removes the node tree.
+    """
+    for node_tree in list(bpy.data.node_groups):
+        if node_tree.bl_idname == Nodes.TREE_TYPE:
+            bpy.data.node_groups.remove(node_tree)
+
+
+# ---------------- updating ----------------
+def get_state():
+    """
+    Gets the part of the node tree that has an effect on the constraints or on the saved template.
+
+    :return tuple: The nodes and the links.
+    """
+    return get_node_data(), get_link_data()
+
+
+def reset_state():
+    """
+    Makes the constraints again, for when they may not match the nodes anymore.
+    """
+    global _applied_state
+    _applied_state = None
+    schedule_update()
+
+
+def schedule_update():
+    """
+    Updates the constraints as soon as Blender is done with changing the nodes. The node tree can't be changed before.
+    """
+    if utilities.is_editing_nodes() and not bpy.app.background:
+        if not bpy.app.timers.is_registered(update_constraints):
+            bpy.app.timers.register(update_constraints, first_interval=0)
+
+
+def update_constraints(force=False):
+    """
+    Saves the nodes to the template, and constrains the rigs in the way that the nodes are linked.
+
+    :param bool force: Whether to do this even if nothing changed.
+    """
+    global _applied_state
+    if not utilities.is_editing_nodes():
+        return
+
+    properties = bpy.context.scene.ue2rigify
+    source_rig = properties.source_rig
+    control_rig = utilities.get_control_rig()
+    if not source_rig or not control_rig:
+        return
+
+    remove_invalid_links(source_rig, control_rig)
+    state = get_state()
+    if state == _applied_state and not force:
+        return
+
+    save_nodes(properties)
+    if force or not _applied_state or state[1] != _applied_state[1]:
+        constraints.constrain_for_mode(source_rig, control_rig, properties.previous_mode, links=state[1])
+    _applied_state = state
+
+
+def save_nodes(properties):
+    """
+    Saves the nodes to the template that is being edited.
+
+    :param PropertyGroup properties: The properties of the add-on.
+    """
+    if properties.previous_mode in NODE_MODES and get_node_tree():
+        templates.save_nodes_and_links(
+            properties.previous_template,
+            properties.previous_mode,
+            get_node_data(),
+            get_link_data()
+        )
+
+
+def remove_invalid_links(source_rig, control_rig):
+    """
+    Removes links between bones that don't exist, and links that are there more than once.
+
+    :param Object source_rig: The source rig.
+    :param Object control_rig: The control rig.
+    """
+    node_tree = get_node_tree()
+    if not node_tree:
+        return
+
+    source_names = {bone.name for bone in source_rig.data.bones} | {Nodes.OBJECT_SOCKET}
+    control_names = {bone.name for bone in control_rig.data.bones}
+    is_source_output = is_output_rig(source_rig, bpy.context.scene.ue2rigify.previous_mode)
+
+    linked_names = set()
+    invalid_links = []
+    # the newest link is the one that the user wants
+    for link in reversed(node_tree.links):
+        names = (link.from_socket.name, link.to_socket.name)
+        source_name, control_name = names if is_source_output else reversed(names)
+        if source_name not in source_names or control_name not in control_names or names in linked_names:
+            invalid_links.append(link)
+        linked_names.add(names)
+
+    for link in invalid_links:
+        node_tree.links.remove(link)
+
+
+# ---------------- editing ----------------
+def get_selected_bones():
+    """
+    Gets the selected bones of both rigs.
+
+    :return dict: The names of the selected bones for each rig that has any.
     """
     properties = bpy.context.scene.ue2rigify
-    node_class = None
-    category = ''
-
-    # set the node category based on the tool mode and whether or not the node has outputs.
-    if node_data['mode'] == Modes.FK_TO_SOURCE.name and not node_data['outputs']:
-        category = Nodes.SOURCE_RIG_CATEGORY
-
-    if node_data['mode'] == Modes.SOURCE_TO_DEFORM.name and node_data['outputs']:
-        category = Nodes.SOURCE_RIG_CATEGORY
-
-    if node_data['mode'] == Modes.FK_TO_SOURCE.name and node_data['outputs']:
-        category = Nodes.CONTROL_RIG_FK_CATEGORY
-
-    if node_data['mode'] == Modes.SOURCE_TO_DEFORM.name and not node_data['outputs']:
-        category = Nodes.CONTROL_RIG_DEFORM_CATEGORY
-
-    if node_data['name'] == Nodes.SOURCE_RIG_OBJECT_NAME:
-        category = 'Object'
-
-    # if the node is a custom node, define the node class
-    if node_data.get('type') != 'FRAME':
-        node_class = create_node_class({
-            'category': category,
-            'bl_label': node_data.get('name'),
-            'bl_idname': utilities.set_to_bl_idname(node_data.get('name')),
-            'inputs': node_data.get('inputs'),
-            'outputs': node_data.get('outputs')},
-        )
-
-    if add_to_category:
-        # add the node to the nodes category dictionary in the properties
-        node_category = properties.categorized_nodes.get(category)
-        nodes = []
-        if node_category:
-            nodes = node_category
-        properties.categorized_nodes[category] = nodes + [
-            NodeItem(
-                utilities.set_to_bl_idname(node_data.get('name', ''))
-            )]
-
-    if instantiate:
-        # instantiate the node
-        rig_node = instantiate_node({
-            'node_class': node_class,
-            'name': node_data.get('name'),
-            'label': node_data.get('label'),
-            'color': node_data.get('color'),
-            'use_custom_color': node_data.get('use_custom_color'),
-            'location': node_data.get('location'),
-            'width': node_data.get('width'),
-            'height': node_data.get('height'),
-            'parent': node_data.get('parent'),
-            'shrink': node_data.get('shrink'),
-            'label_size': node_data.get('label_size'),
-            'text': node_data.get('text')}
-        )
-
-        return rig_node
+    selected_bones = {}
+    for rig in [properties.source_rig, utilities.get_control_rig()]:
+        if rig and rig.select_get():
+            names = [bone.name for bone in rig.pose.bones if bone.select]
+            if names:
+                selected_bones[rig] = names
+    return selected_bones
 
 
-def create_nodes_from_selected_bones(properties):
+def get_new_node_position():
     """
-    This function creates nodes from selected bones.
+    Gets a position above all nodes.
 
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :return float: The vertical position.
     """
-    node_name = 'untitled'
-    location_x = 0
-    location_y = get_top_node_position()
-
-    # stop checking the node tree for updates
-    bpy.context.scene.ue2rigify.check_node_tree_for_updates = False
-
-    for rig_object in bpy.context.selected_objects:
-        if rig_object.type == 'ARMATURE':
-            socket_names = []
-            for bone in rig_object.pose.bones:
-                if bone.bone.select:
-                    socket_names.append(bone.name)
-
-                    if rig_object.name == Rigify.CONTROL_RIG_NAME:
-                        node_name = f'{utilities.set_to_title(Modes.CONTROL.name)} Rig {bone.name}'
-
-                    if rig_object.name == properties.source_rig.name:
-                        node_name = f'{utilities.set_to_title(Modes.SOURCE.name)} Rig {bone.name}'
-
-            inputs = get_inputs(rig_object, socket_names, properties)
-            outputs = get_outputs(rig_object, socket_names, properties)
-
-            if inputs:
-                location_x = 300
-
-            if outputs:
-                location_x = -300
-
-            if inputs or outputs:
-                create_node({
-                    'name': node_name,
-                    'location': (location_x, location_y),
-                    'width': 200,
-                    'inputs': inputs,
-                    'outputs': outputs,
-                    'mode': properties.selected_mode},
-                    properties
-                )
-    # update the constraints
-    scene.update_rig_constraints()
-
-    # start checking the node tree for updates
-    properties.check_node_tree_for_updates = True
+    node_tree = get_node_tree(create=True)
+    return max([node.location_absolute.y + node.height + 20 for node in node_tree.nodes], default=0)
 
 
-def create_node_link(node_output, node_input, node_tree, properties):
+def create_nodes_from_selected_bones():
     """
-    This function creates a link between to sockets in a node tree, and links the x-axis mirrored sockets
-    if appropriate.
+    Creates a node for each rig, with the selected bones as its sockets.
 
-    :param object node_output: A node output.
-    :param object node_input: A node input.
-    :param object node_tree: A node tree.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :return bool: Whether any bones were selected.
     """
-    node_tree.links.new(node_output, node_input)
+    selected_bones = get_selected_bones()
+    mode = bpy.context.scene.ue2rigify.previous_mode
+    position = get_new_node_position()
+    for rig, bone_names in selected_bones.items():
+        create_bone_node(rig, bone_names, (-300 if is_output_rig(rig, mode) else 300, position))
+    update_constraints()
+    return bool(selected_bones)
 
+
+def create_link_from_selected_bones():
+    """
+    Links the selected bone of the source rig to the selected bone of the control rig.
+
+    :return bool: Whether exactly one bone was selected on both rigs.
+    """
+    selected_bones = get_selected_bones()
+    if [len(names) for names in selected_bones.values()] != [1, 1]:
+        return False
+
+    properties = bpy.context.scene.ue2rigify
+    source_rig = properties.source_rig
+    control_rig = utilities.get_control_rig()
+    pairs = [(selected_bones[source_rig][0], selected_bones[control_rig][0])]
     if properties.mirror_constraints:
-        control_rig_object = bpy.data.objects.get(Rigify.CONTROL_RIG_NAME)
-        mirrored_output_name = None
-        mirrored_input_name = None
+        mirrored_pair = get_mirrored_bones(*pairs[0], properties)
+        if mirrored_pair:
+            pairs.append(mirrored_pair)
 
-        # if the input bone is on the control rig
-        if control_rig_object.pose.bones.get(node_input.name):
-            mirrored_input_name, mirrored_output_name = get_mirrored_socket_names(node_input, node_output, properties)
+    position = get_new_node_position()
+    is_source_output = is_output_rig(source_rig, properties.previous_mode)
+    source_node = create_bone_node(source_rig, [pair[0] for pair in pairs], (-300 if is_source_output else 300, position))
+    control_node = create_bone_node(control_rig, [pair[1] for pair in pairs], (300 if is_source_output else -300, position))
+    from_node, to_node = (source_node, control_node) if is_source_output else (control_node, source_node)
+    for from_socket, to_socket in zip(from_node.outputs, to_node.inputs):
+        get_node_tree().links.new(to_socket, from_socket)
 
-        # if the output bone is on the control rig
-        if control_rig_object.pose.bones.get(node_output.name):
-            mirrored_output_name, mirrored_input_name = get_mirrored_socket_names(node_output, node_input, properties)
-
-        # if there is a mirrored bone name for the mirrored output and input
-        if mirrored_input_name and mirrored_output_name:
-            socket_type = Nodes.NODE_SOCKET_NAME.replace(' ', '')
-
-            # create a new sockets on the associated nodes
-            mirrored_output = node_output.node.outputs.new(
-                socket_type,
-                mirrored_output_name
-            )
-            mirrored_input = node_input.node.inputs.new(
-                socket_type,
-                mirrored_input_name
-            )
-
-            # create a new link in the node tree
-            node_tree.links.new(mirrored_output, mirrored_input)
+    update_constraints()
+    return True
 
 
-def create_link_from_selected_bones(properties):
+def get_mirrored_bones(source_name, control_name, properties):
     """
-    Creates a pair of nodes and the links between them.
+    Gets the bones on the other side of the rigs.
 
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :param str source_name: A bone of the source rig.
+    :param str control_name: A bone of the control rig.
+    :param PropertyGroup properties: The properties of the add-on.
+    :return tuple: The names of the source bone and the control bone, or None if they don't have another side.
     """
-    node_name = 'untitled'
-    location_y = get_top_node_position()
-    from_node = None
-    to_node = None
+    left_token = properties.left_x_mirror_token
+    right_token = properties.right_x_mirror_token
+    if not left_token or not right_token:
+        return None
 
-    # stop checking the node tree for updates
-    properties.check_node_tree_for_updates = False
+    for control_tokens, source_tokens in [
+        ((Rigify.LEFT_TOKEN, Rigify.RIGHT_TOKEN), (left_token, right_token)),
+        ((Rigify.RIGHT_TOKEN, Rigify.LEFT_TOKEN), (right_token, left_token))
+    ]:
+        if control_tokens[0] in control_name and source_tokens[0] in source_name:
+            mirrored_control_name = control_name.replace(*control_tokens)
+            # only the last one, because the token can also be a part of the name of the bone, i.e. `l_leg_l`
+            start, _, end = source_name.rpartition(source_tokens[0])
+            mirrored_source_name = f'{start}{source_tokens[1]}{end}'
 
-    for rig_object in bpy.context.selected_objects:
-        if rig_object.type == 'ARMATURE':
-            socket_name = ''
-            for bone in rig_object.pose.bones:
-                if bone.bone.select:
-                    socket_name = bone.name
-                    if rig_object.name == Rigify.CONTROL_RIG_NAME:
-                        node_name = f'{utilities.set_to_title(Modes.CONTROL.name)} Rig {bone.name}'
-
-                    if rig_object == properties.source_rig:
-                        node_name = f'{utilities.set_to_title(Modes.SOURCE.name)} Rig {bone.name}'
-
-            inputs = get_inputs(rig_object, [socket_name], properties)
-            outputs = get_outputs(rig_object, [socket_name], properties)
-
-            if len(inputs) == 1:
-                to_node = create_node({
-                    'name': node_name,
-                    'location': (300, location_y),
-                    'width': 200,
-                    'inputs': inputs,
-                    'outputs': outputs,
-                    'mode': properties.selected_mode},
-                )
-            if len(outputs) == 1:
-                from_node = create_node({
-                    'name': node_name,
-                    'location': (-300, location_y),
-                    'width': 200,
-                    'inputs': inputs,
-                    'outputs': outputs,
-                    'mode': properties.selected_mode},
-                )
-
-            # if the nodes exist link them
-            if from_node and to_node:
-                node_tree = get_node_tree()
-                if len(from_node.outputs) == 1 and len(to_node.inputs):
-                    create_node_link(from_node.outputs[0], to_node.inputs[0], node_tree, properties)
-
-    # update the constraints
-    scene.update_rig_constraints()
-
-    # start checking the node tree for updates
-    properties.check_node_tree_for_updates = True
+            if (
+                mirrored_control_name in utilities.get_control_rig().data.bones
+                and mirrored_source_name in properties.source_rig.data.bones
+            ):
+                return mirrored_source_name, mirrored_control_name
+    return None
 
 
-def populate_node_categories():
+def align_sockets(links):
     """
-    Populates the node categories in the node tree. Nodes in categories can be instantiated using the
-    built in add node operator.
+    Orders the sockets on both sides of the links in the same way, so that the links don't cross each other.
+
+    :param list[dict] links: The links.
     """
-    properties = bpy.context.scene.ue2rigify
-    node_categories = []
+    node_tree = get_node_tree()
+    counts = {}
+    for link in links:
+        for node_name, attribute, socket_name in [
+            (link['from_node'], 'outputs', link['from_socket']),
+            (link['to_node'], 'inputs', link['to_socket'])
+        ]:
+            node = node_tree.nodes.get(node_name)
+            if not node:
+                continue
+            sockets = getattr(node, attribute)
+            index = sockets.find(socket_name)
+            new_index = counts.get((node_name, attribute), 0)
+            # a socket with more links was moved already
+            if index >= new_index:
+                sockets.move(index, new_index)
+                counts[(node_name, attribute)] = new_index + 1
 
-    for category, nodes in properties.categorized_nodes.items():
-        node_categories.append(node_editor.BoneRemappingTreeCategory(
-            category.upper().replace(' ', '_'),
-            category,
-            items=nodes
-        ))
 
-    remove_node_categories()
-    nodeitems_utils.register_node_categories(
-        utilities.set_to_bl_idname(Nodes.BONE_TREE_NAME).upper(),
-        node_categories
-    )
-
-
-def remove_pie_menu_hot_keys():
+def align_active_node_sockets(active_node):
     """
-    Removes all the added the pie menu hot keys.
+    Aligns the sockets of a node with the ones that they are linked to.
+
+    :param Node active_node: A node.
     """
-    # unregister all the pie menu classes
-    for pie_menu_class in pie_menu_classes:
-        bpy.utils.unregister_class(pie_menu_class)
-
-    # remove all the added key maps
-    for key_map in addon_key_maps:
-        # remove all the key map instances in each key map
-        for key_map_instance in key_map.keymap_items:
-            key_map.keymap_items.remove(key_map_instance)
-
-        bpy.context.window_manager.keyconfigs.addon.keymaps.remove(key_map)
-
-    # clear the lists of references to the pie menu classes and key maps
-    pie_menu_classes.clear()
-    addon_key_maps.clear()
+    links = [link for socket in [*active_node.inputs, *active_node.outputs] for link in socket.links]
+    align_sockets(get_link_data(links))
+    update_constraints()
 
 
-def populate_node_tree(node_data, links_data, properties):
+def combine_nodes(nodes, active_node):
     """
-    Populates the node tree with nodes. If there is saved node data and links data, it creates the nodes
-    and links. It also defines a node class for each bone on the source and control rig.
+    Replaces nodes with a single one that has all of their sockets.
 
-    :param dict node_data: A dictionary of node attributes.
-    :param list links_data: A list of dictionaries that contains link attributes.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
+    :param list[Node] nodes: The nodes.
+    :param Node active_node: The node that has the name for the new one.
+    :return Node: The new node, or None if the nodes can't be combined.
     """
-    # stop checking the node tree for updates
-    properties.check_node_tree_for_updates = False
+    nodes = [node for node in nodes if node.bl_idname == Nodes.NODE_TYPE]
+    # a dictionary keeps the order, but not the duplicates
+    inputs = list(dict.fromkeys(socket.name for node in nodes for socket in node.inputs))
+    outputs = list(dict.fromkeys(socket.name for node in nodes for socket in node.outputs))
+    if len(nodes) < 2 or (inputs and outputs):
+        return None
 
-    # create the node tree instance
-    bone_node_tree = get_node_tree()
+    name = active_node.name if active_node in nodes else nodes[0].name
+    names = {node.name for node in nodes}
+    links = [
+        {**link, 'from_node': name if link['from_node'] in names else link['from_node'],
+         'to_node': name if link['to_node'] in names else link['to_node']}
+        for link in get_link_data([
+            link for node in nodes for socket in [*node.inputs, *node.outputs] for link in socket.links
+        ])
+    ]
+    location = [sum(node.location_absolute[axis] for node in nodes) / len(nodes) for axis in range(2)]
 
-    # set this node tree as the active tree
-    set_active_node_tree(bone_node_tree)
+    node_tree = get_node_tree()
+    for node in nodes:
+        node_tree.nodes.remove(node)
 
-    # create the saved nodes
-    if node_data:
-        for node in node_data:
-            create_node(node)
-
-    # create the saved links
-    if links_data:
-        create_socket_links(links_data)
-
-    # get the source rig object and control rig object
-    control_rig_object = bpy.data.objects.get(Rigify.CONTROL_RIG_NAME)
-
-    # get the bone name regex
-    regex = []
-    if properties.selected_mode == Modes.FK_TO_SOURCE.name:
-        regex = re.compile(r'^(?!VIS|DEF|ORG|MCH|ik).*$')
-    if properties.selected_mode == Modes.SOURCE_TO_DEFORM.name:
-        regex = re.compile(r'(DEF|ORG-eye|root)')
-
-    # add the source rig object as a node
-    create_node({
-        'name': properties.source_rig.name,
-        'inputs': ['object'] if properties.selected_mode == Modes.FK_TO_SOURCE.name else [],
-        'outputs': ['object'] if properties.selected_mode == Modes.SOURCE_TO_DEFORM.name else [],
-        'mode': properties.selected_mode},
-        instantiate=False,
-        add_to_category=True
-    )
-
-    # add the source rig bones
-    for socket_name in get_socket_names(properties.source_rig):
-        create_node({
-            'name': f'{utilities.set_to_title(Modes.SOURCE.name)} Rig {socket_name}',
-            'inputs': get_inputs(properties.source_rig, [socket_name], properties),
-            'outputs': get_outputs(properties.source_rig, [socket_name], properties),
-            'mode': properties.selected_mode},
-            instantiate=False,
-            add_to_category=True
-        )
-
-    # add the control rig bones
-    for socket_name in get_socket_names(control_rig_object, regex=regex):
-        create_node({
-            'name': f'{utilities.set_to_title(Modes.CONTROL.name)} Rig {socket_name}',
-            'inputs': get_inputs(control_rig_object, [socket_name], properties),
-            'outputs': get_outputs(control_rig_object, [socket_name], properties),
-            'mode': properties.selected_mode},
-            instantiate=False,
-            add_to_category=True
-        )
-
-    # populate the node categories with both of the rigs bone names
-    populate_node_categories()
-
-    # add the rig node tools ui
-    node_editor.register()
-
-    # start checking the node tree for updates
-    properties.check_node_tree_for_updates = True
+    combined_node = create_node({'name': name, 'location': location, 'inputs': inputs, 'outputs': outputs})
+    combined_node.select = True
+    node_tree.nodes.active = combined_node
+    create_links(links)
+    align_sockets(links)
+    update_constraints()
+    return combined_node
 
 
-def reorder_sockets(links_data, node_tree):
-    """
-    This function reorders sockets so the the links don't intersect.
-
-    :param list links_data: A list of dictionaries that contains link attributes.
-    :param object node_tree: A node tree object.
-    """
-    if links_data:
-        for to_index, link in enumerate(links_data):
-            from_node = node_tree.nodes.get(link['from_node'])
-            to_node = node_tree.nodes.get(link['to_node'])
-
-            from_index = from_node.outputs.find(link['from_socket'])
-            from_node.outputs.move(from_index, to_index)
-
-            from_index = to_node.inputs.find(link['to_socket'])
-            to_node.inputs.move(from_index, to_index)
-
-
-def combine_selected_nodes(operator, context, properties):
-    """
-    This function combines the selected nodes.
-
-    :param class operator: A reference to an operator class.
-    :param context: The node operators context.
-    :param object properties: The property group that contains variables that maintain the addon's correct state.
-    """
-    bone_node_tree = context.space_data.node_tree
-    active_node = context.active_node
-
-    # stop checking the node tree for updates
-    bpy.context.scene.ue2rigify.check_node_tree_for_updates = False
-
-    if context.active_node:
-        outputs = []
-        inputs = []
-        x_locations = []
-        y_locations = []
-        links_data = []
-
-        # collect data from the selected nodes
-        for node in context.selected_nodes:
-            x_locations.append(node.location.x)
-            y_locations.append(node.location.y)
-
-            for node_input in node.inputs:
-                inputs.append(node_input.name)
-
-                for link in node_input.links:
-                    links_data.append({
-                        'from_node': link.from_node.name,
-                        'to_node': active_node.name,
-                        'from_socket': link.from_socket.name,
-                        'to_socket': link.to_socket.name
-                    })
-
-            for node_output in node.outputs:
-                outputs.append(node_output.name)
-
-                for link in node_output.links:
-                    links_data.append({
-                        'from_node': active_node.name,
-                        'to_node': link.to_node.name,
-                        'from_socket': link.from_socket.name,
-                        'to_socket': link.to_socket.name
-                    })
-
-        # average the position
-        location_x = sum(x_locations) / len(x_locations)
-        location_y = sum(y_locations) / len(y_locations)
-
-        # throw an error if the user tries to combine nodes with both output and inputs
-        if outputs and inputs:
-            operator.report({'ERROR'}, "Only nodes with just inputs or just outputs can be joined")
-            return
-
-        # remove the old nodes
-        for node in context.selected_nodes:
-            bone_node_tree.nodes.remove(node)
-
-        # create a new node
-        combined_node = create_node({
-            'name': active_node.name,
-            'location': (location_x, location_y),
-            'width': 200,
-            'inputs': inputs,
-            'outputs': outputs,
-            'mode': properties.selected_mode}
-        )
-
-        # select the new node
-        combined_node.select = True
-
-        # if there are links relink the sockets
-        if links_data:
-            create_socket_links(links_data)
-
-        # reorder the sockets so they line up
-        reorder_sockets(links_data, bone_node_tree)
-
-        # update the constraints
-        scene.update_rig_constraints()
-
-    # start checking the node tree for updates
-    properties.check_node_tree_for_updates = True
-
-
-def align_active_node_sockets(context):
-    """
-    Aligns the sockets of the active node to the sockets of its attached links.
-
-    :param context: The node operators context.
-    """
-    bone_node_tree = context.space_data.node_tree
-    active_node = context.active_node
-
-    # stop checking the node tree for updates
-    bpy.context.scene.ue2rigify.check_node_tree_for_updates = False
-
-    if context.active_node:
-        links_data = []
-
-        # collect the links data from the active node
-        for node_input in active_node.inputs:
-            for link in node_input.links:
-                links_data.append({
-                    'from_node': link.from_node.name,
-                    'to_node': active_node.name,
-                    'from_socket': link.from_socket.name,
-                    'to_socket': link.to_socket.name
-                })
-
-        for node_output in active_node.outputs:
-            for link in node_output.links:
-                links_data.append({
-                    'from_node': active_node.name,
-                    'to_node': link.to_node.name,
-                    'from_socket': link.from_socket.name,
-                    'to_socket': link.to_socket.name
-                })
-
-        # reorder the sockets so they line up
-        if links_data:
-            reorder_sockets(links_data, bone_node_tree)
-
-    # start checking the node tree for updates
-    bpy.context.scene.ue2rigify.check_node_tree_for_updates = True
+classes = [
+    BoneNodeSocket,
+    BoneRemappingNode,
+    BoneRemappingNodes
+]
 
 
 def register():
     """
-    Registers the node classes when the addon is enabled.
+    Registers the node types when the add-on is enabled.
     """
-    create_node_tree_class(node_tree_classes)
-    create_socket_class(node_tree_classes)
-
-    try:
-        for cls in node_tree_classes:
-            bpy.utils.register_class(cls)
-    except (RuntimeError, ValueError) as error:
-        sys.stderr.write(str(error))
+    for node_class in classes:
+        bpy.utils.register_class(node_class)
 
 
 def unregister():
     """
-    Unregisters the node classes when the addon is disabled.
+    Unregisters the node types when the add-on is disabled.
     """
-    remove_node_setup()
-    remove_node_categories()
-
-    try:
-        for cls in reversed(node_tree_classes):
-            bpy.utils.unregister_class(cls)
-    except (RuntimeError, ValueError) as error:
-        sys.stderr.write(str(error))
+    if bpy.app.timers.is_registered(update_constraints):
+        bpy.app.timers.unregister(update_constraints)
+    for node_class in reversed(classes):
+        if node_class.is_registered:
+            bpy.utils.unregister_class(node_class)

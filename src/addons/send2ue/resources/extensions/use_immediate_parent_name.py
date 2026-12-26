@@ -27,8 +27,8 @@ class UseImmediateParentNameExtension(ExtensionBase):
         if self.use_immediate_parent_name:
             if properties.extensions.use_collections_as_folders.use_collections_as_folders:
                 utilities.report_error(
-                    f'Cannot use both use collections as folders '
-                    f'and use immediate parent name extensions!'
+                    'Cannot use both use collections as folders '
+                    'and use immediate parent name extensions!'
                 )
                 return False
         return True
@@ -171,6 +171,9 @@ class UseImmediateParentNameExtension(ExtensionBase):
             if parent_collection and parent_collection.name != ToolInfo.EXPORT_COLLECTION.value:
                 return utilities.get_asset_name(parent_collection.name, properties)
 
+        # there is no parent to get a name from
+        return utilities.get_asset_name(asset_name, properties)
+
     @staticmethod
     def delete_parent_folder_from_path(scene_object, path, properties):
         """
@@ -183,10 +186,11 @@ class UseImmediateParentNameExtension(ExtensionBase):
         """
         export_collection = bpy.data.collections.get(ToolInfo.EXPORT_COLLECTION.value)
         parent_collection = utilities.get_parent_collection(scene_object, export_collection)
-        parent_collection_name = utilities.get_asset_name(parent_collection.name, properties)
+        if not parent_collection or parent_collection == export_collection:
+            return path
 
-        path = path.replace(f'{parent_collection_name}/', '')
-        return path
+        parent_collection_name = utilities.get_asset_name(parent_collection.name, properties)
+        return path.replace(f'/{parent_collection_name}/', '/')
 
     def draw_paths(self, dialog, layout, properties):
         """

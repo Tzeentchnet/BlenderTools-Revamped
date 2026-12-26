@@ -2,24 +2,9 @@
 
 This quick start guide will help you get up and running with the UE to Rigify addon.
 
-First thing you need to do is download the latest validated UE to Rigify zip file for this fork from this repository's Releases page. The zip file name will start with `ue2rigify`.
+First [install the add-on](../../getting-started.md#install-the-add-ons).
 
-
-Open Blender and install the add on. Go to `Edit > Preferences` then to addons. Click `install`.
-
-![1](../../images/ue2rigify/introduction/quickstart/1.jpg)
-
-Go to the location where you have your addon on disk and install the zip file. Once installed. Go ahead and activate it.
-
-![2](../../images/ue2rigify/introduction/quickstart/2.jpg)
-
-In the 3D View , if you hit `N` you can see the `UE to Rigify Toolkit` in the side panel. If Rigify is not active you will get this message: "Activate the Rigify addon!"
-
-![3](../../images/ue2rigify/introduction/quickstart/3.jpg)
-
-Make sure that the Rigify addon is active. Rigify is a dependency for this addon to work correctly.
-
-![4](../../images/ue2rigify/introduction/quickstart/4.jpg)
+In the 3D View , if you hit `N` you can see the `UE to Rigify Toolkit` in the side panel. The add-on needs Rigify, which ships with Blender. If it isn't enabled yet, click `Enable Rigify` in the panel.
 
 Now I'm just going to import an FBX file. This is just the standard third person mannequin with the run animation.
 

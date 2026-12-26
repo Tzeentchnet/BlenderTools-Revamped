@@ -5,7 +5,7 @@
 	"tasks": [
         {
             "label": "launch blender",
-            "command": "python ${workspaceFolder}/scripts/launch.py blender ${input:blender-version} ${input:blender-debug}",
+            "command": "python ${workspaceFolder}/scripts/launch.py blender ${input:blender-version} --debug ${input:blender-debug}",
             "type": "shell",
             "group": {
                 "kind": "build"
@@ -18,7 +18,7 @@
         },
         {
             "label": "launch unreal",
-            "command": "python ${workspaceFolder}/scripts/launch.py unreal ${input:unreal-version} ${input:unreal-debug}",
+            "command": "python ${workspaceFolder}/scripts/launch.py unreal ${input:unreal-version} --debug ${input:unreal-debug}",
             "type": "shell",
             "group": {
                 "kind": "build"
@@ -47,16 +47,12 @@
         {
             "id": "blender-version",
             "type": "pickString",
-            "default": "5.0",
+            "default": "5.3",
             "options": [
-              "3.6",
-              "4.0",
-              "4.1",
-              "4.2",
-              "4.3",
-              "4.4",
-              "4.5",
-              "5.0"
+              "5.0",
+              "5.1",
+              "5.2",
+              "5.3"
             ],
             "description": "What blender version to launch"
         },
@@ -73,13 +69,10 @@
         {
             "id": "unreal-version",
             "type": "pickString",
-            "default": "5.7",
+            "default": "5.8",
             "options": [
-              "5.3",
-              "5.4",
-              "5.5",
-              "5.6",
-              "5.7"
+              "5.7",
+              "5.8"
             ],
             "description": "What unreal version to launch"
         },

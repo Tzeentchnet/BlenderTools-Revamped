@@ -1,68 +1,59 @@
+"""
+Reloads the add-ons in an open Blender after a change to the code. Run this in the Script Editor of Blender.
+"""
 import os
 import sys
+from pathlib import Path
+
+import addon_utils
 import bpy
-import importlib
-from types import ModuleType
 
-repo_folder = os.path.join(os.path.dirname(__file__), os.pardir)
-tests_folder = os.path.join(repo_folder, 'tests')
-
-def deep_reload(m: ModuleType):
-    name = m.__name__  # get the name that is used in sys.modules
-    name_ext = name + '.'  # support finding sub modules or packages
-
-    def compare(loaded: str):
-        return (loaded == name) or loaded.startswith(name_ext)
-
-    all_mods = tuple(sys.modules)  # prevent changing iterable while iterating over it
-    sub_mods = filter(compare, all_mods)
-    for pkg in sorted(sub_mods, key=lambda item: item.count('.'), reverse=True):
-        importlib.reload(sys.modules[pkg])  # reload packages, beginning with the most deeply nested
+REPO_FOLDER = Path(__file__).resolve().parent.parent
 
 
-def reload_addon_source_code(addons, only_unregister=False):
-    """"
-    Does a full reload of the addons directly from their source code in the repo. This
-    tends to be the preferred method of working since stack traces will link back to the
-    source code.
-
-    :param list addons: A list of addon names.
-    :param bool only_unregister: Whether or not to only unregister the addon code.
+def disable_addon(name, default_set=False):
     """
-    # forces reloading of modules, regeneration of properties, and sends all errors
-    # to stderr instead of a dialog
-    for addon in addons:
-        os.environ[f'{addon.upper()}_DEV'] = '1'
-        addon = importlib.import_module(addon)
+    Disables an add-on and forgets its code, so that the changed files are used the next time.
 
-        addon.unregister()
-        deep_reload(addon)
-
-        if not only_unregister:
-            addon.register()
-
-
-def reload_addon_zips(addons):
+    :param str name: The module name of the add-on.
+    :param bool default_set: Whether to also disable it in the preferences.
     """
-    Does a full install and reload of the addons from their zip files. This is useful when
-    testing the full addon installation, and when you need to see the addon preferences UI which
-    is only available when a addon is physically installed.
+    addon_utils.disable(name, default_set=default_set)
+    for module_name in list(sys.modules):
+        if module_name == name or module_name.startswith(f'{name}.'):
+            del sys.modules[module_name]
 
-    :param list addons: A list of addon names.
+
+def reload_addon_source_code(addons):
     """
-    sys.path.append(os.path.join(tests_folder, 'utils'))
-    from addon_packager import AddonPackager # type: ignore
+    Reloads add-ons that are used straight from the source code in this repository. This is the best way to
+    work on them, because the paths in the errors are those of the source files.
 
-    # unregister any registered addons
-    reload_addon_source_code(addons, only_unregister=True)
+    :param list addons: The names of the add-ons.
+    """
+    for name in addons:
+        # this shows errors in the console with their traceback, instead of in a dialog
+        os.environ[f'{name.upper()}_DEV'] = '1'
+        disable_addon(name)
+        if not addon_utils.enable(name, default_set=True):
+            raise RuntimeError(f'"{name}" could not be enabled. See the console for the error.')
 
-    # zip up each addon
-    for addon in addons:
-        os.environ[f'{addon.upper()}_DEV'] = '1'
-        addon_folder_path = os.path.join(repo_folder, 'src', 'addons', addon)
-        release_folder_path = os.path.join(repo_folder, 'release')
-        addon_packager = AddonPackager(addon, addon_folder_path, release_folder_path)
-        addon_packager.zip_addon()
-        addon_packager.install_addon()
 
-    bpy.ops.script.reload()
+def install_addon_zips(addons, repository='user_default'):
+    """
+    Packages the add-ons and installs them as extensions. This tests them the way users get them.
+
+    :param list addons: The names of the add-ons.
+    :param str repository: The extension repository to install them in.
+    """
+    sys.path.append(str(REPO_FOLDER / 'scripts'))
+    from create_release import package_addons
+
+    for packager in package_addons(addons=addons):
+        # the add-on can't be enabled from the source code at the same time
+        disable_addon(packager.addon_name, default_set=True)
+        bpy.ops.extensions.package_install_files(
+            filepath=str(packager.get_zip_path()),
+            repo=repository,
+            enable_on_install=True
+        )

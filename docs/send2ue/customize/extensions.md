@@ -84,7 +84,8 @@ Then in the Send to Unreal addon preferences set the `Extensions Repo Folder` to
   from pathlib import Path
   
   my_extension_folder = r'C:\extension_repo'
-  preferences = bpy.context.preferences.addons['send2ue'].preferences
+  # `user_default` is the name of the repository that the add-on was installed in
+  preferences = bpy.context.preferences.addons['bl_ext.user_default.send2ue'].preferences
   for extension_folder in preferences.extension_folder_list:
       if Path(extension_folder.folder_path) == Path(my_extension_folder):
           break
@@ -361,5 +362,3 @@ Notice how you can define remote unreal functions on the fly by just passing a f
 
     RPC calls must be defined as function or a staticmethod of a class, and only basic python data types
     can be marshalled through the function parameters. No object params or kwargs are excepted.
-
-

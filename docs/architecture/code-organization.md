@@ -30,8 +30,8 @@ src/addons/
 
 | Layer | Purpose |
 | --- | --- |
-| `__init__.py` | Blender metadata, module registration, unregister symmetry, and development reload support. |
-| `blender_manifest.toml` | Blender Extension metadata for modern package installs. Keep it in sync with `bl_info`. |
+| `__init__.py` | Registers and unregisters everything, in a fixed order. |
+| `blender_manifest.toml` | The name, version and permissions of the extension, and which files are packaged. This is the only place with the version. |
 | `operators.py` | Blender operator entry points that gather context and dispatch into core code. |
 | `properties.py` | `PropertyGroup` definitions for settings, scene state, or runtime UI state. |
 | `constants.py` | Enum-like values, naming conventions, resource folder names, and add-on identifiers. |
@@ -45,36 +45,40 @@ Both add-ons keep registration explicit and ordered. Properties are registered b
 
 === "Send to Unreal"
 
-    Send to Unreal registers properties, operators, header menus, add-on preferences, persistent load handlers, and timer-based setup. Development reload can be enabled with `SEND2UE_DEV`.
+    Send to Unreal registers properties, operators, header menus, add-on preferences, load handlers, and a timer for the setup that needs a scene. With `SEND2UE_DEV=1`, errors are raised in the console instead of shown in a dialog.
 
 === "UE to Rigify"
 
-    UE to Rigify registers scene properties, add-on preferences, 3D View panels, operators, node classes, and template helpers. Development reload can be enabled with `UE2RIGIFY_DEV`.
+    UE to Rigify registers scene properties, add-on preferences, panels, operators, node classes, and handlers for undo and loading files. With `UE2RIGIFY_DEV=1`, errors are raised in the console instead of shown in a dialog.
 
-!!! warning "Blender version metadata"
+!!! warning "Rules for extensions"
 
-    Do not bump `bl_info["blender"]` to Blender 5 until the [upgrade plan](ue57-blender5-upgrade-plan.md) records successful add-on registration and workflow validation.
+    Blender reports extensions that add their folder to `sys.path` or add top level modules. Always use relative imports inside the add-ons. `send2ue/core/public_api.py` lets the extension files of users import from `send2ue` without breaking these rules.
 
-!!! note "Legacy and extension metadata"
+## Shared Files
 
-    The add-ons currently keep both `bl_info` and `blender_manifest.toml`. `bl_info` remains the legacy add-on registration metadata, while the manifest enables modern Blender Extension packages. Manifest consistency is covered by the add-on manifest tests.
+Extensions can't import code from each other, so `core/actions.py` and `core/features.py` are the same in both add-ons. After a change, copy the file to the other add-on. A test fails when they are different.
+
+| File | Purpose |
+| --- | --- |
+| `core/actions.py` | Everything about actions, slots, layers and NLA strips. Don't use `action.layers` or `action_slot` anywhere else. |
+| `core/features.py` | [Feature flags](blender5-rebuild.md#feature-flags) for newer Blender versions. |
 
 ## State and Resources
 
 Send to Unreal uses add-on preferences for RPC and extension folders, window-manager properties for active progress state, and resource JSON files for default settings templates.
 
-UE to Rigify stores scene-level rig state, selected modes, template paths, node/link data, bake options, and runtime context. Its packaged rig templates are versioned by Blender generation under `resources/rig_templates`.
+UE to Rigify stores the source rig, template, and mode in the scene, together with what has to be restored when the mode ends. The shipped templates are in `resources/rig_templates` and are never changed.
+
+Files that belong to the user, like templates, are kept in the folder that `bpy.utils.extension_path_user` gives. The folder of the add-on itself is replaced by every update.
 
 ## Tests
 
-The `tests` folder contains local unit tests, integration entry points, generated test files, and helper utilities. The current upgrade path uses focused local tests first, Blender FBX smoke coverage next, then host or container integration tests once Blender and Unreal instances are available.
-
 ```mermaid
 flowchart TD
-    Source[src/addons] --> Local[local unit tests]
-    Source --> Blender[Blender smoke tests]
-    Source --> Integration[host or container integration tests]
-    Local --> Release[release readiness]
-    Blender --> Release
-    Integration --> Release
+    Source[src/addons] --> Unit[tests/unit: Python only]
+    Source --> Blender[tests/blender: Blender in the background]
+    Source --> Integration[tests/run_local.py: Blender and Unreal]
 ```
+
+Put a test at the first level that can show the problem. See [Testing](../contributing/testing.md) for how to run them.

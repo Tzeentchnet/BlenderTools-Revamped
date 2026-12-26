@@ -61,7 +61,7 @@ Extensions can participate at well-defined points instead of patching the main e
 
 ## File Export
 
-Send to Unreal currently relies on FBX for mesh and animation workflows and Alembic for groom workflows. The FBX code is isolated behind version-specific modules in `src/addons/send2ue/core/io`, with the Blender 4 path currently carrying the Blender 5 compatibility work until tests prove a separate Blender 5 module is needed.
+Meshes and animations are sent as FBX files, and grooms as Alembic files. `core/fbx.py` uses the FBX exporter that ships with Blender, and replaces only a few of its functions during an export: for the scale of Unreal, the name of the root bone, and the origin of the object. When a new Blender version changes one of these functions, the tests in `tests/blender` fail.
 
 ## Unreal Communication
 
@@ -85,4 +85,4 @@ sequenceDiagram
 
 ## Change Checklist
 
-When changing this pipeline, update or add tests for the affected asset type, extension point, or Unreal API surface. Record Blender 5.x and Unreal Engine 5.7 compatibility status in the [upgrade plan](ue57-blender5-upgrade-plan.md) when the behavior affects release readiness.
+When changing this pipeline, add tests for the affected asset type, extension point, or Unreal API. Code in `dependencies/unreal.py` can only be tested with a real Unreal Editor, so run `tests/run_local.py` as well.

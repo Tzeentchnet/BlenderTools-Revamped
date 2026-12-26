@@ -1,14 +1,11 @@
 import os
 import rpc
-from utils.addon_packager import AddonPackager
 import logging
 import importlib
-import tempfile
 from pathlib import Path
 
 try:
     import bpy
-    import addon_utils
 except ModuleNotFoundError:
     pass
 
@@ -33,45 +30,36 @@ remote_blender_decorator = rpc.factory.remote_call(
 @rpc.factory.remote_class(remote_blender_decorator)
 class BlenderRemoteCalls:
     @staticmethod
-    def get_data_block_names(data_block_type):
-        data_blocks = getattr(bpy.data, data_block_type)
-        return list(data_blocks.keys())
-
-    @staticmethod
     def set_all_action_locations(world_location):
+        """
+        Moves all animations, so that they start at the given location.
+        """
+        actions = importlib.import_module('send2ue.core.actions')
         for action in bpy.data.actions:
-            Blender.set_action_location(action, world_location)
+            for fcurve in actions.get_fcurves(action):
+                if fcurve.data_path == 'location':
+                    offset = world_location[fcurve.array_index] - fcurve.keyframe_points[0].co[1]
+                    for keyframe_point in fcurve.keyframe_points:
+                        # this also moves the handles
+                        keyframe_point.co_ui[1] += offset
 
     @staticmethod
-    def install_addons(repo_folder, addons):
+    def has_template(template_name):
         """
-        Installs the given addons from the release folder.
+        Checks if the user has a settings template with this name.
         """
-        for addon in addons:
-            addon_folder_path = os.path.join(repo_folder, 'src', 'addons', addon)
-            release_folder = os.path.join(repo_folder, 'release')
-            addon_packager = AddonPackager(addon, addon_folder_path, release_folder)
-            addon_packager.install_addon()
+        settings = importlib.import_module('send2ue.core.settings')
+        return os.path.exists(os.path.join(settings.get_template_folder(), template_name))
 
     @staticmethod
     def path_exists(file_path):
         return os.path.exists(file_path)
 
     @staticmethod
-    def is_addon_enabled(addon_name):
-        return bool(bpy.context.preferences.addons.get(addon_name))
-
-    @staticmethod
     def register_addon(addon_name):
         addon = importlib.import_module(addon_name)
         importlib.reload(addon)
         addon.register()
-
-    @staticmethod
-    def unregister_addon(addon_name):
-        addon = importlib.import_module(addon_name)
-        importlib.reload(addon)
-        addon.unregister()
 
     @staticmethod
     def send2ue_setup_project():
@@ -113,7 +101,7 @@ class BlenderRemoteCalls:
             properties = getattr(properties, sub_property_name)
 
     @staticmethod
-    def add_extension_repo(file_path):       
+    def add_extension_repo(file_path):
         preferences = bpy.context.preferences.addons['send2ue'].preferences
         for extension_folder in preferences.extension_folder_list:
             if Path(extension_folder.folder_path) == Path(file_path):
@@ -123,7 +111,7 @@ class BlenderRemoteCalls:
             extension_folder.folder_path = file_path
 
     @staticmethod
-    def clear_extension_repos():       
+    def clear_extension_repos():
         preferences = bpy.context.preferences.addons['send2ue'].preferences
         preferences.extension_folder_list.clear()
 
@@ -154,8 +142,8 @@ class BlenderRemoteCalls:
         attributes = {}
         properties = getattr(bpy.context.scene, addon)
         for key, value in properties.bl_rna.properties.items():
-            # skip if property name is excluded
-            if key in excluded:
+            # skip if property name is excluded. Blender 5.3 lists the built-in name property twice
+            if key in excluded or key in attributes.values():
                 continue
 
             property_type = getattr(value, 'type')
@@ -208,31 +196,6 @@ class BlenderRemoteCalls:
                 if collection in bpy.context.scene.collection.children.values():
                     bpy.context.scene.collection.children.unlink(collection)
             previous_collection = collection
-
-    @staticmethod
-    def set_rigify_ik_fk(rig_name, ik_fk_switch, value):
-        """
-        Sets the a rigify IK/FK switch value.
-        """
-        if bpy.context.mode != 'POSE':
-            bpy.ops.object.mode_set(mode='POSE')
-
-        bpy.ops.pose.select_all(action='DESELECT')
-
-        for bone_name, control_name in ik_fk_switch.items():
-            # set the switch value on the bone
-            bpy.data.objects[rig_name].pose.bones[bone_name]['IK_FK'] = value
-            # then select the control
-            bpy.data.objects[rig_name].data.bones[control_name].select = True
-
-    @staticmethod
-    def select_bones(rig_name, bone_names):
-        bones = bpy.data.objects[rig_name].data.bones
-        for bone in bones:
-            bone.select = False
-
-        for bone_name in bone_names:
-            bones[bone_name].select = True
 
     @staticmethod
     def create_empty(name):
@@ -358,8 +321,8 @@ class BlenderRemoteCalls:
 
         :param str object_name: The name of the object of type armature with animation data.
         """
-        rig_object = bpy.data.objects.get(object_name)
-        Blender.stash_animation_data(rig_object)
+        utilities = importlib.import_module('send2ue.core.utilities')
+        utilities.stash_animation_data(bpy.data.objects.get(object_name))
 
     @staticmethod
     def set_all_action_attributes(object_name, attributes):
@@ -385,7 +348,7 @@ class BlenderRemoteCalls:
         return Blender.get_bone_path_to_root(rig_object, bone_name, include_object)
 
     @staticmethod
-    def get_world_bone_translation_for_frame(rig_name, bone_name, action_name, frame, control_rig_name=None, decimals=2):
+    def get_world_bone_translation_for_frame(rig_name, bone_name, action_name, frame, decimals=2):
         """
         Gets the transformations of the given bone on the given frame.
 
@@ -393,7 +356,6 @@ class BlenderRemoteCalls:
         :param str bone_name: The name of the bone to get the transforms of.
         :param str action_name: The name of the action.
         :param float frame: The frame number.
-        :param str control_rig_name: The name of the rig object.
         :param int decimals: How many decimals to round each value to.
         :return tuple: The world translation.
         """
@@ -406,15 +368,11 @@ class BlenderRemoteCalls:
             bpy.ops.object.mode_set(mode='OBJECT')
         bpy.ops.object.select_all(action='DESELECT')
 
-        if control_rig_name:
-            control_rig = bpy.data.objects.get(control_rig_name)
-            control_rig.select_set(True)
-            bpy.context.view_layer.objects.active = control_rig
-            control_rig.animation_data.action = action
-        else:
-            rig_object.select_set(True)
-            bpy.context.view_layer.objects.active = rig_object
-            rig_object.animation_data.action = action
+        rig_object.select_set(True)
+        bpy.context.view_layer.objects.active = rig_object
+
+        from send2ue.core import actions
+        actions.assign_action(rig_object, action)
 
         bpy.context.scene.frame_set(frame)
 
@@ -445,27 +403,6 @@ class BlenderRemoteCalls:
         operator(*args, **kwargs)
 
     @staticmethod
-    def run_property_group_method(context_name, addon_name, method_name, args=None, kwargs=None):
-        """
-        Runs the given operator.
-        """
-        if args is None:
-            args = []
-        if kwargs is None:
-            kwargs = {}
-
-        method = Blender.get_addon_property(context_name, addon_name, method_name)
-        if method:
-            return method(*args, **kwargs)
-
-    @staticmethod
-    def has_driver_namespace(name):
-        """
-        Checks if the given driver namespace exists.
-        """
-        return bool(bpy.app.driver_namespace.get(name))
-
-    @staticmethod
     def enable_addon(addon_name):
         """
         Enable the given addon.
@@ -480,16 +417,6 @@ class BlenderRemoteCalls:
         Runs the create predefined collections operator.
         """
         bpy.ops.send2ue.create_predefined_collections()
-
-    @staticmethod
-    def has_temp_file(sub_path):
-        """
-        Checks if the temp file path exists.
-        """
-        return os.path.exists(os.path.join(
-            tempfile.gettempdir(),
-            *sub_path
-        ))
 
     @staticmethod
     def open_file(test_folder, file_name):
@@ -528,33 +455,6 @@ class BlenderRemoteCalls:
 
 class Blender:
     @staticmethod
-    def get_action_names(rig_object, all_actions=True):
-        """
-        This function gets a list of action names from the provided rig objects animation data.
-
-        :param object rig_object: A object of type armature with animation data.
-        :param bool all_actions: Whether to get all action names, or just the un-muted actions.
-        :return list: A list of action names.
-        """
-        action_names = []
-        if rig_object:
-            if rig_object.animation_data:
-                for nla_track in rig_object.animation_data.nla_tracks:
-                    # get all the action names if the all flag is set
-                    if all_actions:
-                        for strip in nla_track.strips:
-                            if strip.action:
-                                action_names.append(strip.action.name)
-
-                    # otherwise get only the un-muted actions
-                    else:
-                        if not nla_track.mute:
-                            for strip in nla_track.strips:
-                                if strip.action:
-                                    action_names.append(strip.action.name)
-        return action_names
-
-    @staticmethod
     def get_parent_bone_list(rig_object, bone_name, bone_list=None):
         """
         Recursively adds parent bone names to a list.
@@ -589,27 +489,6 @@ class Blender:
         return bone_list
 
     @staticmethod
-    def get_all_action_attributes(rig_object):
-        """
-        This function gets all the action attributes on the provided rig.
-
-        :param object rig_object: A object of type armature with animation data.
-        :return dict: The action attributes on the provided rig.
-        """
-        attributes = {}
-        if rig_object.animation_data:
-            for nla_track in rig_object.animation_data.nla_tracks:
-                for strip in nla_track.strips:
-                    if strip.action:
-                        attributes[strip.action.name] = {
-                            'mute': nla_track.mute,
-                            'is_solo': nla_track.is_solo,
-                            'frame_start': strip.frame_start,
-                            'frame_end': strip.frame_end
-                        }
-        return attributes
-
-    @staticmethod
     def set_all_action_attributes(scene_object, attributes):
         """
         Sets the action attributes to the provided values.
@@ -629,88 +508,6 @@ class Blender:
                             is_solo = action_attributes.get('is_solo')
                             if is_solo:
                                 nla_track.is_solo = is_solo
-
-    @staticmethod
-    def set_action_location(action, world_location):
-        """
-        Sets the world location of an action based of the first frame of the action
-        and returns its original world location.
-
-        :param bpy.types.Action action: A object.
-        :param list world_location: x,y,z coordinates.
-        :returns: The original world location values of the given object.
-        :rtype: list
-        """
-        original_location = []
-        if action:
-            for fcurve in action.fcurves:
-                if fcurve.data_path == 'location':
-                    # the offset from the first location keyframe and the passed in world location
-                    offset = world_location[fcurve.array_index] - fcurve.keyframe_points[0].co[1]
-                    for keyframe_point in fcurve.keyframe_points:
-                        # save the original location
-                        original_location.append(keyframe_point.co[1])
-
-                        # apply the offset to all keys and handles
-                        keyframe_point.co[1] = keyframe_point.co[1] + offset
-                        keyframe_point.handle_left[1] = keyframe_point.handle_left[1] + offset
-                        keyframe_point.handle_right[1] = keyframe_point.handle_right[1] + offset
-        return original_location
-
-    @staticmethod
-    def clean_nla_tracks(rig_object, action):
-        """
-        This function removes any nla tracks that have a action that matches the provided action. Also it removes
-        any nla tracks that have actions in their strips that match other actions, or have no strips.
-
-        :param object rig_object: A object of type armature with animation data.
-        :param object action: A action object.
-        """
-        for nla_track in rig_object.animation_data.nla_tracks:
-            # remove any nla tracks that don't have strips
-            if len(nla_track.strips) == 0:
-                rig_object.animation_data.nla_tracks.remove(nla_track)
-            else:
-                for strip in nla_track.strips:
-                    # remove nla strips if its action matches the active action duplicate actions
-                    if strip.action == action:
-                        rig_object.animation_data.nla_tracks.remove(nla_track)
-
-                    # remove nla strips with duplicate actions
-                    if strip.action:
-                        action_names = Blender.get_action_names(rig_object)
-                        if action_names.count(strip.action.name) > 1:
-                            rig_object.animation_data.nla_tracks.remove(nla_track)
-
-    @staticmethod
-    def stash_animation_data(rig_object):
-        """
-        Stashes the active action on an object into its nla strips.
-
-        :param object rig_object: A object of type armature with animation data.
-        """
-        if rig_object.animation_data:
-            # if there is an active action on the rig object
-            active_action = rig_object.animation_data.action
-
-            attributes = Blender.get_all_action_attributes(rig_object)
-
-            # remove any nla tracks that have the active action, have duplicate names, or no strips
-            Blender.clean_nla_tracks(rig_object, active_action)
-
-            if active_action:
-                # create a new nla track
-                nla_track = rig_object.animation_data.nla_tracks.new()
-                nla_track.name = active_action.name
-
-                # create a strip with the active action as the strip action
-                nla_track.strips.new(
-                    name=active_action.name,
-                    start=1,
-                    action=rig_object.animation_data.action
-                )
-
-            Blender.set_all_action_attributes(rig_object, attributes)
 
     @staticmethod
     def get_addon_property(context_name, addon_name, property_name):

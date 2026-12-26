@@ -30,6 +30,8 @@ create_template_tool_tip = (
 )
 
 # ---------- tool tips for the user interface properties ----------
+source_rig = "The rig from Unreal that you want to animate. This can only be changed in source mode"
+
 starter_metarig_template_tool_tip = "Select a metarig template as a starting point for your metarig"
 
 rig_template_tool_tip = "Select a rig template or create a new one"
@@ -52,4 +54,4 @@ mirror_constraints = "When enabled, this will mirror your constraints across the
 
 left_x_mirror_token = "The left token name found in all left bones on the source rig"
 
-right_x_mirror_token = "The right token name found in all left bones on the source rig"
+right_x_mirror_token = "The right token name found in all right bones on the source rig"

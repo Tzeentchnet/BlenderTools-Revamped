@@ -1,19 +1,7 @@
 # Quickstart
 This quick start guide will help you get up and running with Send to Unreal.
 
-First thing you need to do is download the latest validated Send to Unreal zip file for this fork from this repository's Releases page. The zip file name will start with `send2ue`.
-
-Next install the addon in Blender. Go to `Edit > Preferences` then to the addons tab. Click `install`.
-
-![1](../../images/send2ue/introduction/1.png)
-
-Go to the location where you downloaded your addon on disk and install the zip file.
-
-![2](../../images/send2ue/introduction/2.png)
-
-Now search for the addon and activate it.
-
-![3](../../images/send2ue/introduction/3.png)
+First [install the add-on](../../getting-started.md#install-the-add-ons).
 
 You'll notice when you activate it. This pipeline menu gets built.
 
@@ -45,15 +33,6 @@ Once you have enabled the plugins and project settings, you'll be prompted to re
 ![7](../../images/send2ue/introduction/7.png)
 
 Search for "python" and then enable `remote execution` and set the Multicast bind address to `0.0.0.0` if you are not using a Windows machine, otherwise leave this set to `127.0.0.1`. Now Send to Unreal will work with your new Unreal project.
-
-!!! note
-
-    For Unreal 5.5 and higher, the default FBX Importer should be set to use the Legacy FBX Importer. This can be done by changing the project's `DefaultEngine.ini` file to contain.
-    ```ini
-    [ConsoleVariables]
-    Interchange.FeatureFlags.Import.FBX=False
-    ```
-
 
 ![8](../../images/send2ue/introduction/8.png)
 

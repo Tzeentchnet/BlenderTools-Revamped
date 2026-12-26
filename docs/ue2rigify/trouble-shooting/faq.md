@@ -11,53 +11,17 @@ it. You should stay away from the names "metarig" and "rig" because those are Ri
 Rigify generates a new rigify rig, those could get stomped on. Thus, renaming the metarig you added as your source
 rig is necessary for this to work.
 
-## Where are Rig templates stored?
-Default location for Rig templates if a custom location hasn't been set:
-- windows: `%TEMP%\ue2rigify\resources\rig_templates`
-- unix: `/tmp/ue2rigify/resources/rig_templates`
+### Where are Rig templates stored?
+In the folder for extensions of your Blender version, unless you set `Custom Templates Folder` in the preferences of the add-on:
 
-## How do I update a metarig made in Blender 3.6 for use in 4.0+?
-Since Blender 4.0 removed Bone Layers, Rigify had to change the generated template which causes an error when importing your  UE2Rigify template.
+- windows: `%APPDATA%\Blender Foundation\Blender\<version>\extensions\.user\user_default\ue2rigify\rig_templates`
+- macOS: `~/Library/Application Support/Blender/<version>/extensions/.user/user_default/ue2rigify/rig_templates`
+- linux: `~/.config/blender/<version>/extensions/.user/user_default/ue2rigify/rig_templates`
 
-However there is a solution built into Rigify that can update the metarig when you load a 3.6 Blend file in Blender 4+. Here's how you can update your template:
+Versions before 2.0.0 used a temporary folder. The templates that are still there are copied the first time that you use the new version. The ones that ship with the add-on are not in this folder.
 
->Requires Blender 3.6
+### How do I use a template from Blender 3.6?
+Blender 4.0 replaced bone layers with bone collections, so these templates have to be updated once in Blender 4.x, with UE to Rigify 1.7.6. [Blender's manual](https://docs.blender.org/manual/en/latest/addons/rigging/rigify/index.html) explains how to upgrade a metarig: open the `Armature` tab, click `Upgrade Metarig`, and then select `Rigify > Encode Metarig` in edit mode. Replace the `metarig.py` in the zip file of your template with the result, and import it here.
 
-- Open your exported template zip file and extract the metarig.py file to the following location in your Blender 3.6 install:
-
-    `C:\Program Files\Blender Foundation\Blender 3.6\3.6\scripts\addons\rigify\metarigs`
-
-    ![1](../../images/ue2rigify/trouble-shooting/1.png)
-
-- Rename metarig.py to something recognizable i.e.
-`demometarig.py`
-
-- Open Blender 3.6 and add your metarig to the scene
-
-    ![2](../../images/ue2rigify/trouble-shooting/2.png)
-
-- Create a new save, close Blender 3.6, and open the new save in Blender 4+
-
-- Select the rig and open the Armature data tab. You should see Rigify tell you it needs to update to Collections. Click `Upgrade Metarig`
-
-    ![3](../../images/ue2rigify/trouble-shooting/3.png)
-
-- Switch to Edit Mode with the armature still selected. A Rigify menu should appear at the top. Click `Rigify > Encode Metarig`
-
-    ![4](../../images/ue2rigify/trouble-shooting/4.png)
-
-- Switch your Viewport to Text Editor and open the new metarig.py
-
-    ![5](../../images/ue2rigify/trouble-shooting/5.png)
-
-    ![6](../../images/ue2rigify/trouble-shooting/6.png)
-
-- Save the file to Desktop keeping the name as `metarig.py` and replace the metarig file in your template zip with the new one.
-
-    ![7](../../images/ue2rigify/trouble-shooting/7.png)
-
-- Before attempting to import your template again, **you must delete the previous attempt from UE2Rigify's templates folder.** Default location can be found above.
-
-- Restart Blender 4+ and import your template. It should now work as intended!
-
-    ![8](../../images/ue2rigify/trouble-shooting/8.png)
+### Error: Name In Use
+Rigify always names the rigs that it makes `rig` and `metarig`. Rename your own object with that name, and try again.

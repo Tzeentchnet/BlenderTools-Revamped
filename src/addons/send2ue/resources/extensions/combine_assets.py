@@ -153,12 +153,17 @@ class CombineAssetsExtension(ExtensionBase):
                     asset_folder = asset_data['asset_folder']
 
                     # select the corresponding collisions for each selected child mesh
-                    for selected_mesh in bpy.context.selected_objects:
-                        utilities.select_asset_collisions(selected_mesh.name, properties)
+                    for selected_mesh in list(bpy.context.selected_objects):
+                        utilities.select_asset_collisions(
+                            utilities.get_asset_name(selected_mesh.name, properties),
+                            properties
+                        )
 
+                    # unreal replaces special characters, but keep the full name of the empty
+                    asset_name = utilities.get_asset_name(mesh_object.parent.name, properties, lod=True)
                     self.update_asset_data({
-                        'file_path': os.path.join(os.path.dirname(path), f'{mesh_object.parent.name}{ext}'),
-                        'asset_path': f'{asset_folder}{mesh_object.parent.name}',
+                        'file_path': os.path.join(os.path.dirname(path), f'{asset_name}{ext}'),
+                        'asset_path': f'{asset_folder}{asset_name}',
                         'empty_object_name': mesh_object.parent.name
                     })
 
@@ -217,6 +222,9 @@ class CombineAssetsExtension(ExtensionBase):
             if type(hair_object) == bpy.types.Object:
                 utilities.convert_curve_to_particle_system(hair_object)
             mesh_object = utilities.get_mesh_object_for_groom_name(hair_object.name)
+            if not mesh_object:
+                continue
+
             # add the hair particle system to the export
             utilities.set_particles_display_option(mesh_object, True, only=hair_object.name)
 

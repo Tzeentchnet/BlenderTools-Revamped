@@ -1,18 +1,21 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import os
-import bpy
+import re
 import sys
-import ast
-import tempfile
-from . import settings
+import bpy
+import zlib
+import inspect
+import traceback
 from abc import abstractmethod
-from ..constants import ToolInfo, Extensions, ExtensionTasks
-from . import utilities
-from .. import __package__ as base_package
 from pathlib import Path
-from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_loader
+from importlib.util import module_from_spec, spec_from_file_location
+from . import public_api, settings, utilities
+from .. import __package__ as base_package
+from ..constants import ToolInfo, Extensions, ExtensionTasks
+
+# an extension is not allowed to add top level modules
+EXTENSION_MODULE_PREFIX = f'{base_package}.loaded_extensions.'
 
 
 def run_extension_filters(armature_objects, mesh_objects, hair_objects):
@@ -258,64 +261,47 @@ class ExtensionBase:
         bpy.context.window_manager.send2ue.asset_data[asset_id].update(asset_data)
 
 
-class ExtensionCollector(ast.NodeVisitor):
+def get_extension_classes_from_file(file_path):
     """
-    Collects Extensions.
+    Gets the extension classes that are defined in a python file.
+
+    :param str file_path: The full path to a python file.
+    :return list: A list of extension classes.
     """
+    # this lets the file import from `send2ue`
+    public_api.register()
 
-    def __init__(self, file_path):
-        super(ExtensionCollector, self).__init__()
+    # the files can have the same name when they are in different folders
+    name = re.sub(r'\W', '_', Path(file_path).stem)
+    name = f'{EXTENSION_MODULE_PREFIX}{name}_{zlib.crc32(file_path.encode("utf-8")):08x}'
+    spec = spec_from_file_location(name, file_path)
+    module = module_from_spec(spec)
+    # python needs to find the module by its name for some of its features, i.e. to get the source code of a function
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
 
-        # Todo: Remove this when extensions don't need base classes
-        addons_folder = Path(__file__).parent.parent.parent
-        if addons_folder not in [Path(i) for i in sys.path]:
-            sys.path.insert(0, str(addons_folder))
-
-        self._extension_module = self.get_module(file_path)
-        self._extension_classes = []
-
-        with open(file_path) as extension_file:
-            parsed_file = ast.parse(extension_file.read())
-            self.visit(parsed_file)
-
-    @staticmethod
-    def get_module(file_path):
-        """
-        Gets the module from the file path.
-        """
-        name = f'send2ue_extension_{Path(file_path).name}'
-        spec = spec_from_loader(name, SourceFileLoader(name, str(file_path)))
-        module = module_from_spec(spec) # type: ignore
-        spec.loader.exec_module(module) # type: ignore 
-        return module
-
-    def get_extension_classes(self):
-        """
-        Gets the Extension classes.
-
-        :return list: A list of extensions.
-        """
-        return self._extension_classes
-
-    def visit_ClassDef(self, node):
-        """
-        Override the method that visits nodes that are classes.
-        """
-        extension_class = getattr(self._extension_module, node.name)
-
-        if ExtensionBase.__name__ in [i.__name__ for i in extension_class.__bases__]:
-            self._extension_classes.append(extension_class)
+    return [
+        value for value in vars(module).values()
+        if inspect.isclass(value) and issubclass(value, ExtensionBase) and value.__module__ == module.__name__
+    ]
 
 
 class ExtensionFactory:
+    # the loaded classes are shared, so that the operators and the properties of an extension come from the same module
+    _extension_classes = None
+
     def __init__(self):
-        self.temp_path = os.path.join(
-            tempfile.gettempdir(),
-            ToolInfo.APP.value,
-            ToolInfo.NAME.value,
-            Extensions.NAME
-        )
         self.source_path = Extensions.FOLDER
+
+    @classmethod
+    def clear_cache(cls):
+        """
+        Makes sure that the extension files are loaded again the next time that they are needed.
+        """
+        ExtensionFactory._extension_classes = None
+        for name in list(sys.modules):
+            if name.startswith(EXTENSION_MODULE_PREFIX):
+                del sys.modules[name]
 
     @staticmethod
     def _get_utility_operators(extension_class):
@@ -331,36 +317,56 @@ class ExtensionFactory:
             bl_idname = (
                 f'{ToolInfo.NAME.value}.{Extensions.NAME}_{extension_class.name}_{operator_class.__name__.lower()}'
             )
-            operator_class.bl_idname = bl_idname[:61] if len(bl_idname) > 61 else bl_idname
+            operator_class.bl_idname = bl_idname[:61]
             utility_operators.append(operator_class)
         return utility_operators
 
-    def _get_extension_classes(self):
+    def _get_extension_files(self):
         """
-        Gets the extension classes.
+        Gets the files that can have extensions in them.
+
+        :return list[str]: The full paths of python files.
         """
-        extensions = []
+        folder_paths = []
 
         # add in the additional extensions from the addons preferences
         addon = bpy.context.preferences.addons.get(base_package)
         if addon and addon.preferences:
-            for extension_folder in addon.preferences.extension_folder_list: # type: ignore
-                if os.path.exists(extension_folder.folder_path):
-                    for file_name in os.listdir(extension_folder.folder_path):
-                        name, file_extension = os.path.splitext(file_name)
-                        if file_extension == '.py':
-                            extension_collector = ExtensionCollector(
-                                os.path.join(extension_folder.folder_path, file_name)
-                            )
-                            extensions.extend(extension_collector.get_extension_classes())
+            for extension_folder in addon.preferences.extension_folder_list:
+                folder_path = bpy.path.abspath(extension_folder.folder_path)
+                if folder_path and os.path.isdir(folder_path):
+                    folder_paths.append(folder_path)
 
         # add in the extensions that shipped with the addon
-        for file_name in os.listdir(self.source_path):
-            name, file_extension = os.path.splitext(file_name)
-            if file_extension == '.py':
-                extension_collector = ExtensionCollector(os.path.join(self.source_path, file_name))
-                extensions.extend(extension_collector.get_extension_classes())
-        return extensions
+        folder_paths.append(self.source_path)
+
+        return [
+            os.path.join(folder_path, file_name)
+            for folder_path in folder_paths
+            for file_name in sorted(os.listdir(folder_path))
+            if file_name.endswith('.py')
+        ]
+
+    def _get_extension_classes(self):
+        """
+        Gets the extension classes.
+
+        :return list: A list of extension classes.
+        """
+        if ExtensionFactory._extension_classes is None:
+            extension_classes = {}
+            for file_path in self._get_extension_files():
+                try:
+                    for extension_class in get_extension_classes_from_file(file_path):
+                        # the extensions from the preferences go before the ones that shipped with the addon
+                        extension_classes.setdefault(extension_class.name, extension_class)
+                except Exception:
+                    # a mistake in one extension must not disable the addon
+                    print(f'{ToolInfo.LABEL.value}: The extension "{file_path}" could not be loaded!')
+                    traceback.print_exc()
+            ExtensionFactory._extension_classes = list(extension_classes.values())
+
+        return ExtensionFactory._extension_classes
 
     def create_utility_operators(self):
         """
@@ -388,9 +394,8 @@ class ExtensionFactory:
             data[Extensions.NAME][extension_class.name] = {}
 
             # get the properties
-            if hasattr(extension_class, '__annotations__'):
-                for attribute, value in extension_class.__annotations__.items():
-                    data[Extensions.NAME][extension_class.name][attribute] = value
+            for attribute, value in inspect.get_annotations(extension_class).items():
+                data[Extensions.NAME][extension_class.name][attribute] = value
 
             # get the extension methods and its parent class methods
             for attribute, value in extension_class.__dict__.items():
@@ -410,9 +415,10 @@ class ExtensionFactory:
         """
         Removes all extension property data from the scene.
         """
-        # delete the scene data block for the extensions if they exist
-        if bpy.context.scene.get(ToolInfo.NAME.value, {}).get(Extensions.NAME):
-            del bpy.context.scene[ToolInfo.NAME.value][Extensions.NAME]
+        for scene in bpy.data.scenes:
+            properties = getattr(scene, ToolInfo.NAME.value, None)
+            if properties and hasattr(properties, Extensions.NAME):
+                properties.property_unset(Extensions.NAME)
 
     @staticmethod
     def remove_utility_operators():

@@ -463,11 +463,24 @@ class _RemoteExecutionCommandConnection(object):
         Returns:
             The message that was received.
         '''
-        data = self._command_channel_socket.recv(DEFAULT_RECEIVE_BUFFER_SIZE)
-        if data:
+        # TCP is a stream, so a reply can arrive in any number of parts and is only complete once it can be parsed
+        data = b''
+        while True:
+            part = self._command_channel_socket.recv(DEFAULT_RECEIVE_BUFFER_SIZE)
+            if not part:
+                break
+            data += part
+            if not data.rstrip().endswith(b'}'):
+                continue
+            try:
+                _json.loads(data)
+            except ValueError:
+                continue
+
             message = _RemoteExecutionMessage(None, None)
             if message.from_json_bytes(data) and message.passes_receive_filter(self._node_id) and message.type_ == expected_type:
                 return message
+            break
         raise RuntimeError('Remote party failed to send a valid response!')
 
     def _init_command_listen_socket(self):

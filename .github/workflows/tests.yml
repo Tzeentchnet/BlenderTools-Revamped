@@ -1,6 +1,6 @@
 name: Tests
 
-on: 
+on:
   pull_request:
     types: [opened, synchronize, reopened]
   push:
@@ -9,33 +9,111 @@ on:
       - dev
       - ci-testing
     paths:
-      - 'send2ue/**/*'
-      - 'ue2rigify/**/*'
-      - 'tests/**/*'
-      - '.github/workflows/**'
-      - '!.github/workflows/docs.yml'
+      - 'src/addons/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/*tests.yml'
+  workflow_dispatch:
+    inputs:
+      integration:
+        type: boolean
+        description: Also run the tests with Unreal. This needs the runner and container images of Poly Hammer.
+        default: false
+      unreal-version:
+        type: string
+        description: The Unreal version for the integration tests
+        default: '5.8'
+      blender-version:
+        type: string
+        description: The Blender version for the integration tests
+        default: '5.2'
 
 permissions:
   contents: read
   checks: write
   id-token: write
-      
-jobs:
-  test-lts:
-    name: Test LTS
-    uses: poly-hammer/BlenderTools/.github/workflows/re-use-tests.yml@main
-    secrets: inherit
-    with:
-      title: Test LTS
-      unreal-version: 5.3
-      blender-version: 3.6
 
-  test-latest:
-    needs: test-lts
-    name: Test Latest
-    uses: poly-hammer/BlenderTools/.github/workflows/re-use-tests.yml@main
+jobs:
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # the versions inside Unreal and Blender 5.0, and inside Blender 5.1 and newer
+        python: ['3.11', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Manifests and packages
+        run: python -m unittest discover --start-directory tests --pattern "test_addon_manifests.py"
+      - name: Utilities
+        run: python -m unittest discover --start-directory tests --pattern "test_send2ue_utilities.py"
+      - name: Unreal API audit
+        run: python -m unittest discover --start-directory tests --pattern "test_unreal_api_audit.py"
+      - name: Connection with Unreal
+        run: python -m unittest discover --start-directory tests/unit
+
+  blender:
+    name: Blender ${{ matrix.blender }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        blender: ['5.0.1', '5.1.2', '5.2.2', '5.3.0']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: blender
+          key: blender-${{ matrix.blender }}-linux-x64
+
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ matrix.blender }}
+        run: |
+          mkdir blender
+          curl --fail --location --retry 3 "https://download.blender.org/release/Blender${VERSION%.*}/blender-${VERSION}-linux-x64.tar.xz" \
+            | tar --extract --xz --strip-components 1 --directory blender
+
+      - name: Install Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libegl1 libgl1 libsm6 libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1
+
+      - name: Test send2ue
+        run: blender/blender --background --factory-startup --python-exit-code 1 --python tests/blender/run.py -- --addon send2ue
+
+      - name: Test ue2rigify
+        if: success() || failure()
+        run: blender/blender --background --factory-startup --python-exit-code 1 --python tests/blender/run.py -- --addon ue2rigify
+
+      - name: Build and validate the extensions
+        if: success() || failure()
+        run: |
+          mkdir packages
+          for addon in send2ue ue2rigify; do
+            blender/blender --command extension build --source-dir "src/addons/$addon" --output-dir packages
+          done
+          for package in packages/*.zip; do
+            blender/blender --command extension validate "$package"
+          done
+
+  integration:
+    name: Integration
+    if: inputs.integration
+    needs: [python, blender]
+    uses: ./.github/workflows/re-use-tests.yml
     secrets: inherit
     with:
-      title: Test Latest
-      unreal-version: 5.4
-      blender-version: 4.2
+      title: Integration Tests
+      unreal-version: ${{ inputs.unreal-version }}
+      blender-version: ${{ inputs.blender-version }}

@@ -3,26 +3,34 @@
 import os
 import bpy
 import json
+import zlib
 import shutil
 import tempfile
+from functools import lru_cache
+from .. import __package__ as base_package
 from ..constants import ToolInfo, Template
 from ..dependencies import unreal
+
+
+@lru_cache(maxsize=None)
+def read_settings():
+    """
+    Reads the settings file.
+
+    :return str: The content of the file.
+    """
+    settings_path = os.path.join(ToolInfo.RESOURCE_FOLDER.value, 'settings.json')
+    with open(settings_path, encoding='utf-8') as settings_file:
+        return settings_file.read()
 
 
 def get_settings():
     """
     Gets the settings from a file.
 
-    :return dict: A dictionary of settings.
+    :return dict: A dictionary of settings, which is a new one every time so that it can be modified.
     """
-    settings_path = os.path.join(
-        os.path.dirname(__file__),
-        os.pardir,
-        'resources',
-        'settings.json'
-    )
-    with open(settings_path) as settings_file:
-        return json.load(settings_file)
+    return json.loads(read_settings())
 
 
 def get_last_property_group_in_module_path(property_group, property_group_names):
@@ -118,9 +126,9 @@ def get_setting_names(settings_category=None, settings_group=None):
     return [key for key, value in settings.items() if value.get('type')]
 
 
-def get_template_folder():
+def get_legacy_template_folder():
     """
-    Gets the file path to the temp folder.
+    Gets the folder that older versions kept the templates in. The operating system can empty it at any time.
 
     :return str: The file path to the temp folder.
     """
@@ -130,6 +138,19 @@ def get_template_folder():
         ToolInfo.NAME.value,
         Template.NAME
     )
+
+
+def get_template_folder():
+    """
+    Gets the folder that the templates are in. This is not in the folder of the addon, since that is replaced by updates.
+
+    :return str: The full path to the folder.
+    """
+    if base_package.startswith('bl_ext.'):
+        return bpy.utils.extension_path_user(base_package, path=Template.NAME)
+
+    # when the addon is not installed as an extension
+    return os.path.join(bpy.utils.user_resource('CONFIG'), ToolInfo.NAME.value, Template.NAME)
 
 
 def get_template_path(template_name):
@@ -150,11 +171,27 @@ def get_template_version(file_path):
     Gets the version of the given template file.
 
     :param str file_path: The full file path of the template file.
-    :return int: The version number of the template.
+    :return int: The version number of the template, or None if the file is not a template.
     """
-    with open(file_path, 'r') as template_file:
-        data = json.load(template_file)
-        return data.get('template_version')
+    # the dropdown asks for this on every redraw
+    return read_template_version(file_path, os.path.getmtime(file_path))
+
+
+@lru_cache(maxsize=256)
+def read_template_version(file_path, modified_time):
+    """
+    Reads the version of the given template file.
+
+    :param str file_path: The full file path of the template file.
+    :param float modified_time: The time that the file was changed, so that a changed file is read again.
+    :return int: The version number of the template, or None if the file is not a template.
+    """
+    try:
+        with open(file_path, 'r', encoding='utf-8') as template_file:
+            data = json.load(template_file)
+    except (OSError, ValueError):
+        return None
+    return data.get('template_version') if isinstance(data, dict) else None
 
 
 def get_property_group_as_dictionary(property_group, extra_attributes=False):
@@ -263,15 +300,22 @@ def set_active_template(self=None, context=None):
     :param object context: The context of the object this function is appended to.
     :return list: A list of tuples that define the settings template enumeration.
     """
+    file_path = get_template_path(self.active_settings_template)
+    if not self.active_settings_template or not os.path.exists(file_path):
+        return
+
+    with open(file_path, 'r', encoding='utf-8') as template_file:
+        data = json.load(template_file)
+
     # this prevents path validations from triggering when the template values are set.
     bpy.context.window_manager.send2ue.path_validation = False
-    with open(get_template_path(self.active_settings_template), 'r') as template_file:
-        data = json.load(template_file)
+    try:
         set_property_group_with_dictionary(
             self,
             data
         )
-    bpy.context.window_manager.send2ue.path_validation = True
+    finally:
+        bpy.context.window_manager.send2ue.path_validation = True
 
 
 def create_property(data):
@@ -365,12 +409,28 @@ def create_default_template():
     """
     template_folder = get_template_folder()
     if not os.path.exists(template_folder):
-        os.makedirs(template_folder)
+        os.makedirs(template_folder, exist_ok=True)
 
-    shutil.copy(
-        os.path.join(ToolInfo.RESOURCE_FOLDER.value, 'setting_templates', Template.DEFAULT),
-        os.path.join(template_folder, Template.DEFAULT)
-    )
+        # keep the templates that were made with an older version
+        legacy_folder = get_legacy_template_folder()
+        if os.path.isdir(legacy_folder):
+            for file_name in os.listdir(legacy_folder):
+                if file_name.endswith('.json') and file_name != Template.DEFAULT:
+                    shutil.copy(os.path.join(legacy_folder, file_name), os.path.join(template_folder, file_name))
+
+    source_path = os.path.join(ToolInfo.RESOURCE_FOLDER.value, 'setting_templates', Template.DEFAULT)
+    default_path = os.path.join(template_folder, Template.DEFAULT)
+    with open(source_path, 'rb') as source_file:
+        content = source_file.read()
+
+    # more than one Blender can be starting, so only write the file if needed
+    if os.path.exists(default_path):
+        with open(default_path, 'rb') as default_file:
+            if default_file.read() == content:
+                return
+
+    with open(default_path, 'wb') as default_file:
+        default_file.write(content)
 
 
 def create_property_group_class(class_name, properties, methods=None):
@@ -417,7 +477,7 @@ def save_template(template_file_path):
         for property_name in Template.IGNORED_PROPERTIES:
             data.pop(property_name, None)
 
-        with open(f'{file_path}.json', 'w') as template_file:
+        with open(f'{file_path}.json', 'w', encoding='utf-8') as template_file:
             json.dump(data, template_file, indent=2)
 
 
@@ -434,8 +494,9 @@ def list_templates():
     template_folder = get_template_folder()
 
     if os.path.exists(template_folder):
-        values = next(os.walk(template_folder))[2]
-        for value in values:
+        values = [value for value in os.listdir(template_folder) if value.endswith('.json')]
+        # the default always is the first one
+        for value in sorted(values, key=lambda name: (name != Template.DEFAULT, name.lower())):
             file_path = os.path.join(template_folder, value)
             if get_template_version(file_path) == Template.VERSION:
                 template_values.append(value)
@@ -450,6 +511,10 @@ def list_templates():
     return template_values, template_labels, template_tool_tips
 
 
+# Blender does not copy the text of dynamic items, so it has to be kept in memory
+_template_items = []
+
+
 def populate_settings_template_dropdown(self=None, context=None):
     """
     This function populates enumeration for the settings template selection.
@@ -458,13 +523,15 @@ def populate_settings_template_dropdown(self=None, context=None):
     :param object context: The context of the object this function is appended to.
     :return list: A list of tuples that define the settings template enumeration.
     """
-    data = []
-    values, labels, tool_tips = list_templates()
-    for index in range(len(values)):
-        data.append(
-            (values[index], labels[index], tool_tips[index], 'NONE', index)
-        )
-    return data
+    items = []
+    for value, label, tool_tip in zip(*list_templates()):
+        # blend files store the number, so it must not depend on which other templates there are
+        number = 0 if value == Template.DEFAULT else zlib.crc32(value.encode('utf-8')) & 0x7fffffff
+        items.append((value, label, tool_tip, 'NONE', number))
+
+    if items != _template_items:
+        _template_items[:] = items
+    return _template_items
 
 
 def load_template(load_path):
@@ -473,9 +540,10 @@ def load_template(load_path):
 
     :param str load_path: The full file path of the template file.
     """
-    template_name = os.path.basename(load_path)
-    template_location_path = get_template_path(template_name)
-    shutil.copy(load_path, template_location_path)
+    os.makedirs(get_template_folder(), exist_ok=True)
+    template_location_path = get_template_path(os.path.basename(load_path))
+    if os.path.abspath(load_path) != os.path.abspath(template_location_path):
+        shutil.copy(load_path, template_location_path)
 
 
 def remove_template(properties):
@@ -485,8 +553,9 @@ def remove_template(properties):
     :param object properties: The property group that contains variables that maintain the addon's correct state.
     """
     # delete the selected rig template folder
-    file_path = get_template_path(properties.active_settings_template)
-    if os.path.exists(file_path) and properties.active_settings_template != Template.DEFAULT:
+    template_name = properties.active_settings_template
+    file_path = get_template_path(template_name)
+    if template_name and template_name != Template.DEFAULT and os.path.exists(file_path):
         os.remove(file_path)
 
     # set the selected rig template to the default

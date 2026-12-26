@@ -17,9 +17,7 @@ This object picker specifies which object is the ‘Source’ rig.
 
 ### Template
 
-This dropdown allows you to select a template or create a new one. New templates are stored within:
-- windows: `%TEMP%\ue2rigify\resources\rig_templates`
-- unix: `/tmp/ue2rigify/resources/rig_templates`
+This dropdown allows you to select a template or create a new one. The button next to it removes your template. For a template that ships with the add-on, it goes back to the original after you changed it. See the [FAQ](../trouble-shooting/faq.md#where-are-rig-templates-stored) for where templates are stored.
 
 
 ### Mode
@@ -37,7 +35,7 @@ If enabled, your control rig animation data will be overwritten by the animation
 This dropdown gives you some metarig presets that you can use as starting points when creating your new metarig template.
 
 
-### Name
+### Template Name
 
 This property defines the name of your new rig template.
 
@@ -64,7 +62,7 @@ This operator switches the current mode to ‘Source’ mode, and restores the v
 
 ### Bake
 
-This operator bakes the ‘Control’ rig actions to the ‘Source’ rig actions.
+This operator bakes the ‘Control’ rig actions to the ‘Source’ rig actions, and switches back to ‘Source’ mode. Only the baked bones get new keys. Custom properties and other animation in the actions are kept.
 
 ### Bake every bone
 

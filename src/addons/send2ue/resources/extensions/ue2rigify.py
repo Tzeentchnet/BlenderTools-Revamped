@@ -30,10 +30,9 @@ class Ue2RigifyExtension(ExtensionBase):
 
     def set_source_rig_hide_value(self, hide_value):
         """
-        Gets the original hide value of the source rig and sets it to the given value.
+        Stores the original hide value of the source rig and sets it to the given value.
 
         :param bool hide_value: The hide value to set the source rig to.
-        :return bool: The original hide value of the source rig.
         """
         if self.use_ue2rigify and hasattr(bpy.context.scene, 'ue2rigify'):
             ue2rigify_properties = bpy.context.scene.ue2rigify
@@ -45,7 +44,8 @@ class Ue2RigifyExtension(ExtensionBase):
         """
         Sets the use_ue2rigify property depending on whether to use code from the ue2rigify addon or not.
         """
-        if bpy.context.preferences.addons.find('ue2rigify') and hasattr(bpy.context.scene, 'ue2rigify'):
+        # the name of the addon depends on how it was installed, but its properties always have the same name
+        if hasattr(bpy.context.scene, 'ue2rigify'):
             ue2rigify_properties = bpy.context.scene.ue2rigify
             if ue2rigify_properties.selected_mode == self.control_mode:
                 self.use_ue2rigify = True

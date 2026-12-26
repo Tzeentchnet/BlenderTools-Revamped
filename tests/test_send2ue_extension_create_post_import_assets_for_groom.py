@@ -5,7 +5,7 @@ from test_send2ue_mannequins import TestSend2UeMannequins
 
 class TestSend2UeExtensionCreatePostImportAssetsForGroomBase(BaseSend2ueTestCaseCore, BaseSend2ueTestCase):
     def run_create_post_import_assets_for_groom_option_tests(self, meshes_and_hairs):
-        self.log(f'Creating binding asset...')
+        self.log('Creating binding asset...')
 
         # NOTE: passing in particle system names here only works because all particle modifiers share the same name
         # as their associated particle systems in the .blend mannequin test file
@@ -43,7 +43,7 @@ class TestSend2UeExtensionCreatePostImportAssetsForGroomBase(BaseSend2ueTestCase
             True
         )
 
-        self.log(f'Creating blueprint asset with skeletal mesh and groom components...')
+        self.log('Creating blueprint asset with skeletal mesh and groom components...')
 
         self.send2ue_operation()
 

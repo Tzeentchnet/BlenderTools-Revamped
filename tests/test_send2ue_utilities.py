@@ -31,6 +31,8 @@ def load_send2ue_utilities():
         sys.modules[module_name] = module
 
     for module_name in (
+        f'{package_name}.core.actions',
+        f'{package_name}.core.features',
         f'{package_name}.core.settings',
         f'{package_name}.core.formatting',
         f'{package_name}.ui.header_menu',

@@ -11,7 +11,7 @@ nav:
         - Code Organization: architecture/code-organization.md
         - Send to Unreal Pipeline: architecture/send2ue-pipeline.md
         - UE to Rigify Pipeline: architecture/ue2rigify-pipeline.md
-        - UE 5.7 and Blender 5 Upgrade Plan: architecture/ue57-blender5-upgrade-plan.md
+        - Blender 5 Rebuild: architecture/blender5-rebuild.md
     - Contributing:
         - Development: contributing/development.md
         - Testing: contributing/testing.md

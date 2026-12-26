@@ -4,7 +4,7 @@ import bpy
 from . import settings, extension
 from ..constants import PathModes, ExtensionTasks, UnrealTypes
 from ..dependencies.unreal import UnrealRemoteCalls as UnrealCalls
-from .utilities import track_progress, get_asset_id
+from .utilities import track_progress
 from ..dependencies.rpc.factory import make_remote
 
 UnrealRemoteCalls = make_remote(UnrealCalls)
@@ -87,8 +87,9 @@ def import_lod_files(asset_id):
     if asset_data.get('skip'):
         return
 
-    for index in range(1, len(lods.keys()) + 1):
-        lod_file_path = lods.get(str(index))
+    # unreal does not allow gaps between the lod indexes
+    for index, lod_index in enumerate(sorted(lods, key=int), 1):
+        lod_file_path = lods[lod_index]
         if asset_data.get('_asset_type') == UnrealTypes.SKELETAL_MESH:
             UnrealRemoteCalls.import_skeletal_mesh_lod(asset_data.get('asset_path'), lod_file_path, index)
         else:

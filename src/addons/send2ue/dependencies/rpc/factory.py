@@ -1,3 +1,4 @@
+import ast
 import os
 import re
 import sys
@@ -6,6 +7,7 @@ import types
 import inspect
 import textwrap
 import unittest
+from pathlib import Path
 from typing import Any, Iterator, Optional, Union, List, Tuple, Callable
 from xmlrpc.client import Fault
 
@@ -22,29 +24,33 @@ from .validations import (
 logger = logging.getLogger(__package__)
 
 
+def get_shared_paths():
+    """
+    Gets the python paths that the server needs to import the same modules as the client. The paths of the client's own
+    python installation are left out, because the server can have a different python version.
+
+    :return list[str]: A list of folder paths.
+    """
+    excluded_folders = {sys.prefix, sys.base_prefix, sys.exec_prefix}
+    if 'bpy' in sys.modules:
+        # blender keeps its python installation next to its scripts
+        excluded_folders.add(os.path.dirname(sys.prefix))
+    excluded_folders = tuple(os.path.normcase(os.path.abspath(folder)) + os.sep for folder in excluded_folders)
+
+    paths = []
+    for path in sys.path:
+        full_path = os.path.normcase(os.path.abspath(path)) + os.sep
+        if path and not full_path.startswith(excluded_folders):
+            paths.append(path)
+    return paths
+
+
 class RPCFactory:
     def __init__(self, rpc_client, remap_pairs=None, default_imports=None):
         self.rpc_client = rpc_client
         self.file_path = None
         self.remap_pairs = remap_pairs
         self.default_imports = default_imports or []
-
-    @staticmethod
-    def _get_docstring(code, function_name):
-        """
-        Gets the docstring value from the functions code.
-
-        :param list code: A list of code lines.
-        :param str function_name: The name of the function.
-        :returns: The docstring text.
-        :rtype: str
-        """
-        # run the function code
-        exec('\n'.join(code))
-        # get the function from the locals
-        function_instance = locals().copy().get(function_name)
-        # get the doc strings from the function
-        return function_instance.__doc__
 
     @staticmethod
     def _save_execution_history(code, function, args):
@@ -58,17 +64,9 @@ class RPCFactory:
         history_file_path = os.environ.get('RPC_EXECUTION_HISTORY_FILE')
 
         if history_file_path and os.path.exists(os.path.dirname(history_file_path)):
-            file_size = 0
-            if os.path.exists(history_file_path):
-                file_size = os.path.getsize(history_file_path)
-
             with open(history_file_path, 'a') as history_file:
-                # add the import for SourceFileLoader if the file is empty
-                if file_size == 0:
-                    history_file.write('from importlib.machinery import SourceFileLoader\n')
-
                 # space out the functions
-                history_file.write(f'\n\n')
+                history_file.write('\n\n')
 
                 for line in code:
                     history_file.write(f'{line}\n')
@@ -76,89 +74,106 @@ class RPCFactory:
                 # convert the args to strings
                 formatted_args = []
                 for arg in args:
-                    if isinstance(arg, str):
-                        formatted_args.append(f'r"{arg}"')
-                    else:
-                        formatted_args.append(str(arg))
+                    formatted_args.append(repr(arg))
 
                 # write the call with the arg values
                 params = ", ".join(formatted_args) if formatted_args else ''
                 history_file.write(f'{function.__name__}({params})\n')
 
-    def _get_callstack_references(self, code, function):
+    def _get_server_path(self, file_path):
         """
-        Gets all references for the given code.
+        Gets the path that the server can use to load a file of the client. This is only different when the server and
+        client are not on the same machine.
 
-        :param list[str] code: The code of the callable.
-        :param callable function: A callable.
-        :return str: The new code of the callable with all its references added.
+        :param str file_path: The file path on the client.
+        :return str: The file path on the server.
         """
-        import_code = self.default_imports
-
-        client_module = inspect.getmodule(function)
-        self.file_path = get_source_file_path(function)
-
-        # if a list of remap pairs have been set, the file path will be remapped to the new server location
-        # Note: The is useful when the server and client are not on the same machine.
-        server_module_path = self.file_path
         for client_path_root, matching_server_path_root in self.remap_pairs or []:
-            if self.file_path.startswith(client_path_root):
-                server_module_path = os.path.join(
+            if client_path_root and file_path.startswith(client_path_root):
+                return os.path.join(
                     matching_server_path_root,
-                    self.file_path.replace(client_path_root, '').replace(os.sep, '/').strip('/')
+                    file_path.replace(client_path_root, '').replace(os.sep, '/').strip('/')
                 )
-                break
+        return file_path
 
-        for key in dir(client_module):
-            for line_number, line in enumerate(code):
-                if line.startswith('def '):
-                    continue
+    def _get_import_code(self, function, names):
+        """
+        Gets the code that makes everything the function uses from its own module available on the server.
 
-                if key in re.split('\.|\(| ', line.strip()):
-                    if os.path.basename(self.file_path) == '__init__.py':
-                        base_name = os.path.basename(os.path.dirname(self.file_path))
-                    else:
-                        base_name = os.path.basename(self.file_path)
+        :param callable function: A callable.
+        :param set[str] names: The names that are used in the function.
+        :return list[str]: A list of code lines.
+        """
+        # this has to be a copy, since the default imports are used for every call
+        import_code = list(self.default_imports)
 
-                    module_name, file_extension = os.path.splitext(base_name)
+        self.file_path = get_source_file_path(function)
+        client_module = inspect.getmodule(function)
+        references = sorted(
+            name for name in names
+            if name != function.__name__ and name in vars(client_module) and not name.startswith('__')
+        )
+        if references:
+            file_path = Path(self.file_path)
+            module_name = file_path.parent.name if file_path.stem == '__init__' else file_path.stem
+            # the prefix keeps this from replacing a module on the server, i.e. the unreal module
+            module_name = f'rpc_client_{re.sub(r"[^0-9a-zA-Z_]", "_", module_name)}'
+            server_path = self._get_server_path(self.file_path)
 
-                    # add the source file to the import code
-                    source_import_code = f'{module_name} = SourceFileLoader("{module_name}", r"{server_module_path}").load_module()'
-                    if source_import_code not in import_code:
-                        import_code.append(source_import_code)
+            import_code.append('from importlib.util import module_from_spec, spec_from_file_location')
+            import_code.append(f'_rpc_spec = spec_from_file_location({module_name!r}, {server_path!r})')
+            import_code.append('_rpc_module = module_from_spec(_rpc_spec)')
+            import_code.append('_rpc_spec.loader.exec_module(_rpc_module)')
+            for name in references:
+                import_code.append(f'{name} = _rpc_module.{name}')
 
-                    # relatively import the module from the source file
-                    relative_import_code = f'from {module_name} import {key}'
-                    if relative_import_code not in import_code:
-                        import_code.append(relative_import_code)
-
-                    break
-
-        return textwrap.indent('\n'.join(import_code), ' ' * 4)
+        return import_code
 
     def _get_code(self, function):
         """
-        Gets the code from a callable.
+        Gets the code from a callable, without its decorators and docstring, and with the needed imports added to it.
 
         :param callable function: A callable.
-        :return str: The code of the callable.
+        :return list[str]: The lines of code of the callable.
         """
-        code = textwrap.dedent(inspect.getsource(function)).split('\n')
-        code = [line for line in code if not line.startswith(('@', '#'))]
+        lines = textwrap.dedent(inspect.getsource(function)).splitlines()
+        definition = ast.parse('\n'.join(lines)).body[0]
+        names = {
+            node.id
+            for statement in definition.body
+            for node in ast.walk(statement)
+            if isinstance(node, ast.Name)
+        }
+        # an import must never replace an argument
+        names.difference_update(
+            node.arg for node in ast.walk(definition.args) if isinstance(node, ast.arg)
+        )
 
-        # get the docstring from the code
-        doc_string = self._get_docstring(code, function.__name__)
+        first_statement = definition.body[0]
+        # the columns are byte offsets
+        first_line = lines[first_statement.lineno - 1].encode('utf-8')
+        header = lines[definition.lineno - 1:first_statement.lineno - 1]
+        text_before = first_line[:first_statement.col_offset].decode('utf-8')
+        if text_before.strip():
+            # the function is on a single line
+            header.append(text_before.rstrip())
+            indent = ' ' * 4
+            body = [indent + first_line[first_statement.col_offset:].decode('utf-8')]
+            body.extend(lines[first_statement.lineno:])
+        else:
+            indent = text_before
+            body = lines[first_statement.lineno - 1:]
 
-        # get import code and insert them inside the function
-        import_code = self._get_callstack_references(code, function)
-        code.insert(1, import_code)
+        if ast.get_docstring(definition, clean=False) is not None:
+            if len(definition.body) == 1:
+                body = [f'{indent}pass']
+            else:
+                body = body[definition.body[1].lineno - first_statement.lineno:]
 
-        # remove the doc string
-        if doc_string:
-            code = '\n'.join(code).replace(doc_string, '')
-            code = [line for line in code.split('\n') if not all([char == '"' or char == "'" for char in line.strip()])]
-
-        return code
+        # comments between the header and the first statement can have any indentation
+        header = [line for line in header if not line.strip().startswith('#')]
+        import_code = [f'{indent}{line}' for line in self._get_import_code(function, names)]
+        return header + import_code + body
 
     def _register(self, function):
         """
@@ -176,7 +191,7 @@ class RPCFactory:
 
             if not additional_paths:
                 # otherwise use the current system path
-                additional_paths = sys.path
+                additional_paths = get_shared_paths()
 
             response = self.rpc_client.proxy.add_new_callable(
                 function.__name__, '\n'.join(code),
@@ -206,10 +221,8 @@ class RPCFactory:
         remote_function = getattr(self.rpc_client.proxy, function.__name__)
         self._save_execution_history(code, function, args)
 
-        current_frame = inspect.currentframe()
-        outer_frame_info = inspect.getouterframes(current_frame)
         # step back 2 frames in the callstack
-        caller_frame = outer_frame_info[2][0]
+        caller_frame = sys._getframe(2)
         # create a trace back that is relevant to the remote code rather than the code transporting it
         call_traceback = types.TracebackType(None, caller_frame, caller_frame.f_lasti, caller_frame.f_lineno)
         # call the remote function

@@ -1,6 +1,6 @@
 # Architecture
 
-This section documents how the Blender Tools add-ons are organized, where the main runtime paths live, and how the current Blender 5.x and Unreal Engine 5.7 compatibility work is being tracked.
+This section documents how the Blender Tools add-ons are organized, where the main runtime paths live, and why they are built this way.
 
 <div class="grid cards" markdown>
 
@@ -22,11 +22,11 @@ This section documents how the Blender Tools add-ons are organized, where the ma
 
     [Read UE to Rigify pipeline](ue2rigify-pipeline.md)
 
--   **Upgrade plan**
+-   **Blender 5 rebuild**
 
-    Track the Blender 5.x and Unreal Engine 5.7 compatibility checklist.
+    See what changed for Blender 5, how feature flags work, and what was tested.
 
-    [Read the upgrade plan](ue57-blender5-upgrade-plan.md)
+    [Read about the rebuild](blender5-rebuild.md)
 
 </div>
 
@@ -50,4 +50,4 @@ flowchart LR
 
 ## Reading Order
 
-Start with [Code Organization](code-organization.md), then read the pipeline page for the add-on you are changing. The [upgrade plan](ue57-blender5-upgrade-plan.md) records compatibility decisions and verification status for the active Blender 5.x and Unreal Engine 5.7 work.
+Start with [Code Organization](code-organization.md), then read the pipeline page for the add-on you are changing. [Blender 5 Rebuild](blender5-rebuild.md) explains the decisions behind the current code.

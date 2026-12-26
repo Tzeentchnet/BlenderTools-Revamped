@@ -1,11 +1,15 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import bpy
-from ..constants import PathModes, Extensions, Template
-from ..core import utilities, settings
+from .. import __package__ as base_package
+from ..constants import PathModes, Template, ToolInfo
+from ..core import features, settings, utilities
 
 
-class Send2UnrealDialog(bpy.types.Panel):
+class Send2UnrealDialog:
+    """
+    Draws the settings. This is used by both the settings dialog and the panel in the sidebar.
+    """
     def draw_paths_tab(self, layout):
         """
         Draws all the properties in the Paths tab.
@@ -50,9 +54,9 @@ class Send2UnrealDialog(bpy.types.Panel):
             row.prop(properties, property_name, text='')
 
             if error_message:
-                row = layout.row()
-                row.alert = True
-                row.label(text=error_message)
+                column = layout.column()
+                column.alert = True
+                features.draw_text(column, error_message, icon=features.get_icon('ERROR'))
 
     def draw_export_tab(self, layout):
         """
@@ -102,20 +106,10 @@ class Send2UnrealDialog(bpy.types.Panel):
         :param str label: The label for the section.
         :param str icon: The name of the icon to use.
         """
-        row = layout.row()
-        box = row.box()
-        row = box.row()
-        toggle_value = getattr(bpy.context.window_manager.send2ue, toggle_state_property)
-        row.prop(
-            bpy.context.window_manager.send2ue,
-            toggle_state_property,
-            icon='TRIA_DOWN' if toggle_value else 'TRIA_RIGHT',
-            icon_only=True,
-            emboss=False
-        )
-        row.label(text=label, icon=icon)
-        if toggle_value:
-            draw_function(box)
+        header, body = layout.panel_prop(bpy.context.window_manager.send2ue, toggle_state_property)
+        header.label(text=label, icon=icon)
+        if body:
+            draw_function(body)
 
     def draw_settings_section(self, layout, settings_category, settings_group, label):
         """
@@ -134,8 +128,6 @@ class Send2UnrealDialog(bpy.types.Panel):
         properties = settings.get_last_property_group_in_module_path(bpy.context.scene.send2ue, prefix.split('.'))
         for setting_name in setting_names:
             self.draw_property(properties, box, setting_name)
-
-        row = layout.row()
 
     def draw_editor_settings(self, layout):
         """
@@ -164,7 +156,7 @@ class Send2UnrealDialog(bpy.types.Panel):
         self.draw_property(properties, layout, 'import_lods')
         self.draw_property(properties, layout, 'lod_regex')
         box = layout.box()
-        box.label(text=f'Skeletal Mesh:')
+        box.label(text='Skeletal Mesh:')
         self.draw_property(properties, box, 'unreal_skeletal_mesh_lod_settings_path')
 
     def draw_fbx_import_settings(self, layout):
@@ -230,7 +222,7 @@ class Send2UnrealDialog(bpy.types.Panel):
         self.draw_property(properties, layout, 'import_grooms')
         self.draw_property(properties, layout, 'advanced_ui_import')
 
-        #  fbx import settings box
+        #  lod settings box
         self.draw_expanding_section(
             layout,
             self.draw_lod_settings,
@@ -276,6 +268,7 @@ class Send2UnrealDialog(bpy.types.Panel):
         self.draw_property(properties, layout, 'validate_armature_transforms')
         self.draw_property(properties, layout, 'validate_materials')
         self.draw_property(properties, layout, 'validate_textures')
+        self.draw_property(properties, layout, 'validate_paths')
         self.draw_property(properties, layout, 'validate_project_settings')
         self.draw_property(properties, layout, 'validate_object_names')
         self.draw_property(properties, layout, 'validate_meshes_for_vertex_groups')
@@ -402,8 +395,9 @@ class Send2UnrealDialog(bpy.types.Panel):
 
         if properties:
             column = self.layout.column()
-            row = column.row()
-            row.label(text='Send to Unreal')
+            if isinstance(self, bpy.types.Operator):
+                # the panel already has a title
+                column.label(text=ToolInfo.LABEL.value)
 
             # draw the settings template
             if properties.active_settings_template != Template.DEFAULT:
@@ -434,7 +428,7 @@ class Send2UnrealDialog(bpy.types.Panel):
                 self.draw_expanding_section(
                     self.layout,
                     self.draw_extensions,
-                    'show_export_extensions',
+                    'show_extensions',
                     'Extensions',
                     'SCRIPT'
                 )
@@ -442,3 +436,35 @@ class Send2UnrealDialog(bpy.types.Panel):
             self.layout.separator()
             self.draw_send2ue_buttons(self.layout)
 
+
+class VIEW3D_PT_send2ue(Send2UnrealDialog, bpy.types.Panel):
+    """
+    Shows the settings in the sidebar of the 3D viewport.
+    """
+    bl_idname = 'VIEW3D_PT_send2ue'
+    bl_label = ToolInfo.LABEL.value
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'Unreal'
+
+    @classmethod
+    def poll(cls, context):
+        addon = context.preferences.addons.get(base_package)
+        return hasattr(context.scene, ToolInfo.NAME.value) and getattr(
+            addon and addon.preferences, 'show_sidebar_panel', True
+        )
+
+
+def register():
+    """
+    Registers the panel when the addon is enabled.
+    """
+    bpy.utils.register_class(VIEW3D_PT_send2ue)
+
+
+def unregister():
+    """
+    Unregisters the panel when the addon is disabled.
+    """
+    if VIEW3D_PT_send2ue.is_registered:
+        bpy.utils.unregister_class(VIEW3D_PT_send2ue)

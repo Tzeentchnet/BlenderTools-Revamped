@@ -3,6 +3,7 @@
 import bpy
 import os
 from send2ue.constants import UnrealTypes
+from send2ue.core.actions import get_fcurves, get_suitable_slot
 from send2ue.core.extension import ExtensionBase
 from send2ue.core.utilities import (
     convert_blender_rotation_to_unreal_rotation,
@@ -13,8 +14,8 @@ from send2ue.core.utilities import (
 from send2ue.dependencies.unreal import UnrealRemoteCalls as UnrealCalls
 from send2ue.dependencies.rpc.factory import make_remote
 
-STATIC_MESH_INSTANCE_NAMES = []
-SKELETAL_MESH_INSTANCE_NAMES = []
+# the asset data of the first object that uses each of the instanced meshes
+INSTANCED_ASSETS = {}
 
 
 class InstanceAssetsExtension(ExtensionBase):
@@ -68,8 +69,7 @@ class InstanceAssetsExtension(ExtensionBase):
 
         :param Send2UeSceneProperties properties: The scene property group that contains all the addon properties.
         """
-        STATIC_MESH_INSTANCE_NAMES.clear()
-        SKELETAL_MESH_INSTANCE_NAMES.clear()
+        INSTANCED_ASSETS.clear()
         if self.place_in_active_level:
             self.use_object_origin_state = properties.use_object_origin
             properties.use_object_origin = True
@@ -91,29 +91,24 @@ class InstanceAssetsExtension(ExtensionBase):
         :param Send2UeSceneProperties properties: The scene property group that contains all the addon properties.
         """
         if self.use_mesh_instances:
-            asset_type = asset_data['_asset_type']
             mesh_object = bpy.data.objects.get(asset_data['_mesh_object_name'])
             mesh_instance_name = mesh_object.data.name
 
-            if asset_type == UnrealTypes.STATIC_MESH:
-                # don't export this static mesh again
-                if mesh_instance_name in STATIC_MESH_INSTANCE_NAMES:
-                    asset_data['skip'] = True
-
-                self._rename_asset(asset_data, mesh_instance_name, properties)
-                # track which static mesh instances are exported
-                STATIC_MESH_INSTANCE_NAMES.append(mesh_instance_name)
-
-            if asset_type == UnrealTypes.SKELETAL_MESH:
+            # the same mesh on another rig is a different skeletal mesh
+            instance_key = (mesh_instance_name, None)
+            if asset_data['_asset_type'] == UnrealTypes.SKELETAL_MESH:
                 rig_object = get_armature_modifier_rig_object(mesh_object) or mesh_object.parent
+                if rig_object and rig_object.data:
+                    instance_key = (mesh_instance_name, rig_object.data.name)
 
-                # don't export this skeletal mesh again
-                if (mesh_instance_name, rig_object.data.name) in SKELETAL_MESH_INSTANCE_NAMES:
-                    asset_data['skip'] = True
+            # don't export this mesh again
+            if instance_key in INSTANCED_ASSETS:
+                asset_data['skip'] = True
 
-                self._rename_asset(asset_data, mesh_instance_name, properties)
-                # track which skeletal mesh instances are exported
-                SKELETAL_MESH_INSTANCE_NAMES.append((mesh_instance_name, rig_object.data.name))
+            self._rename_asset(asset_data, mesh_instance_name, properties)
+            # the asset paths can still change after this, so keep the data instead of the path
+            asset_data['_instance_key'] = list(instance_key)
+            INSTANCED_ASSETS.setdefault(instance_key, asset_data)
 
     def post_import(self, asset_data, properties):
         """
@@ -137,43 +132,45 @@ class InstanceAssetsExtension(ExtensionBase):
             ]:
                 scene_object = bpy.data.objects.get(asset_data['_mesh_object_name'])
                 if scene_object.parent and scene_object.parent.type == 'EMPTY':
-                    unique_name = scene_object.parent.name
-                    location = list(scene_object.parent.matrix_world.translation)
-                    rotation = scene_object.parent.rotation_euler
-                    scale = scene_object.parent.scale[:]
+                    scene_object = scene_object.parent
+
+                unique_name = scene_object.name
+                location = scene_object.matrix_world.translation[:]
+                if asset_type == UnrealTypes.STATIC_MESH:
+                    # these also include the transforms of the parents
+                    rotation = scene_object.matrix_world.to_euler()
+                    scale = scene_object.matrix_world.to_scale()[:]
                 else:
-                    unique_name = scene_object.name
-                    location = list(scene_object.matrix_world.translation)
-                    rotation = scene_object.rotation_euler
-                    scale = scene_object.scale[:]
+                    # the transforms of the armature are already part of the skeletal mesh
+                    rotation = scene_object.matrix_local.to_euler()
+                    scale = scene_object.matrix_local.to_scale()[:]
 
             # anim sequences use the transforms of the first frame of the action
             if asset_type == UnrealTypes.ANIM_SEQUENCE:
                 # the transforms default to the armature object location
                 scene_object = bpy.data.objects.get(asset_data['_armature_object_name'])
                 location = list(scene_object.matrix_world.translation)
-                rotation = scene_object.rotation_euler
-                scale = scene_object.scale[:]
+                rotation = scene_object.matrix_local.to_euler()
+                scale = scene_object.matrix_local.to_scale()[:]
 
                 action = bpy.data.actions.get(asset_data['_action_name'])
                 unique_name = action.name
 
                 # otherwise the if location is in the action curves, that first frame determines
                 # the actors location in the level
-                for fcurve in action.fcurves:
-                    for keyframe in fcurve.keyframe_points:
-                        if fcurve.data_path == 'location':
-                            # only get the value from the start frame
-                            if keyframe.co[0] == action.frame_range[0]:
-                                location[fcurve.array_index] = keyframe.co[1]
-                            break
+                for fcurve in get_fcurves(action, get_suitable_slot(action, scene_object)):
+                    if fcurve.data_path == 'location':
+                        location[fcurve.array_index] = fcurve.evaluate(action.frame_range[0])
 
             if unique_name:
+                # an instance uses the asset that was imported for the first object with the same mesh
+                instance_key = tuple(asset_data.get('_instance_key', []))
+                instanced_asset = INSTANCED_ASSETS.get(instance_key, asset_data)
                 make_remote(UnrealCalls).instance_asset(
-                    asset_data['asset_path'],
+                    instanced_asset['asset_path'],
                     convert_blender_to_unreal_location(location),
                     convert_blender_rotation_to_unreal_rotation(rotation),
-                    scale,
+                    list(scale),
                     unique_name
                 )
 

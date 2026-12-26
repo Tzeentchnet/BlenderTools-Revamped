@@ -1,36 +1,53 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import bpy
-from ..core import templates
-from .. import __package__
+
+from .. import __package__ as base_package
+from ..constants import ToolInfo
+from ..core import features, templates
+
 
 class Ue2RigifyAddonPreferences(bpy.types.AddonPreferences):
     """
-    This class subclasses the AddonPreferences class to create the addon preferences interface.
+    This class creates the addon preferences interface.
     """
-    bl_idname = __package__
+    bl_idname = base_package
 
     custom_rig_template_path: bpy.props.StringProperty(
-        name='Custom Templates folder',
-        description='The location where your rig templates will be stored, including default templates. Defaults to Temp folder if empty',
+        name='Custom Templates Folder',
+        description=(
+            'The folder for the rig templates that you make or edit. If this is empty, they are kept in the folder that '
+            'Blender has for the files of this add-on'
+        ),
         subtype='DIR_PATH',
         default='',
-        update=lambda self, context: templates.copy_default_templates()
-    ) # type: ignore
+        update=lambda self, context: templates.migrate_templates()
+    )
+    use_newer_blender_features: bpy.props.BoolProperty(
+        name='Use Features of Newer Blender Versions',
+        description=(
+            'Uses parts of Blender that were added after the oldest version that this add-on works with. Turn this off '
+            'if there are problems after an update of Blender'
+        ),
+        default=True
+    )
 
     def draw(self, context):
         """
-        This function overrides the draw method in the AddonPreferences class. The draw method is the function
-        that defines the user interface layout and gets updated routinely.
+        Draws the preferences.
 
-        :param object context: The addon preferences context.
+        :param Context context: The context of this interface.
         """
         layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
 
+        features.draw_link(layout.row(), 'Documentation', ToolInfo.DOCUMENTATION.value)
         layout.prop(self, 'custom_rig_template_path')
         row = layout.row()
         row.operator('ue2rigify.import_rig_template', icon='IMPORT')
         row.operator('ue2rigify.export_rig_template', icon='EXPORT')
+        features.draw_features(layout, self)
 
 
 def register():
@@ -44,5 +61,5 @@ def unregister():
     """
     Unregisters the addon preferences when the addon is disabled.
     """
-    
-    bpy.utils.unregister_class(Ue2RigifyAddonPreferences)
+    if Ue2RigifyAddonPreferences.is_registered:
+        bpy.utils.unregister_class(Ue2RigifyAddonPreferences)

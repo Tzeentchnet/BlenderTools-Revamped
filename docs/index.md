@@ -1,8 +1,8 @@
 # Blender Tools
 
-Blender Tools is a collection of Blender add-ons for game-development workflows between Blender and Unreal Engine. This fork updates the tools for Blender 5.x and Unreal Engine 5.7 while preserving attribution to Epic Games' original BlenderTools project and the Poly Hammer, JoshQuake, and community work that carried it forward.
+Blender Tools is a collection of Blender add-ons for game-development workflows between Blender and Unreal Engine. This fork updates the tools for Blender 5 and Unreal Engine 5.7 and newer, while preserving attribution to Epic Games' original BlenderTools project and the Poly Hammer, JoshQuake, and community work that carried it forward.
 
-Start with [Getting Started](getting-started.md) for installation, Unreal setup, and development environment notes. The current upgrade status is tracked in [UE 5.7 and Blender 5 Upgrade Plan](architecture/ue57-blender5-upgrade-plan.md).
+Start with [Getting Started](getting-started.md) for installation, Unreal setup, and development environment notes. [Blender 5 Rebuild](architecture/blender5-rebuild.md) lists what changed and which versions were tested.
 
 ## Goals
 

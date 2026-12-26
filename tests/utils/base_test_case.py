@@ -20,12 +20,8 @@ class BaseTestCase(unittest.TestCase):
             self.repo_folder = os.environ.get('CONTAINER_REPO_FOLDER')
             sys.path.append(f'{self.repo_folder}/src/addons')
 
-        self.addons_folder = os.path.join(self.repo_folder, 'release')
-
         import send2ue
-        import ue2rigify
         self.send2ue = send2ue
-        self.ue2rigify = ue2rigify
 
         from utils.blender import BlenderRemoteCalls
         from send2ue.dependencies.unreal import UnrealRemoteCalls
@@ -267,17 +263,11 @@ class BaseSend2ueTestCaseCore(BaseTestCase):
 
             # check that template removal functions correctly
             self.blender.run_addon_operator(self.addon_name, 'remove_template')
-            tool_info = self.send2ue.constants.ToolInfo
             template = self.send2ue.constants.Template
             if template_name != template.DEFAULT:
                 self.log(f'Removing template "{template_name}"...')
                 self.assertFalse(
-                    self.blender.has_temp_file([
-                        tool_info.APP.value,
-                        tool_info.NAME.value,
-                        template.NAME,
-                        template_name
-                    ]),
+                    self.blender.has_template(template_name),
                     f'The template "{template_name}" still exists when it should have been removed.'
                 )
 
@@ -416,7 +406,7 @@ class BaseSend2ueTestCase(BaseTestCase):
         self.assert_asset_exists(asset_name, folder_path, exists)
 
     def assert_curves_removal(self, mesh_name, curves_names):
-        self.log(f'Ensuring that particles converted from curves objects do not exist post operation...')
+        self.log('Ensuring that particles converted from curves objects do not exist post operation...')
 
         curves_names = self.blender.check_particles(mesh_name, curves_names)
 
@@ -547,12 +537,12 @@ class BaseSend2ueTestCase(BaseTestCase):
         self.assertEqual(
             convex_count,
             collision_info.get('convex'),
-            f'The convex collision count is not correct.'
+            'The convex collision count is not correct.'
         )
         self.assertEqual(
             simple_count,
             collision_info.get('simple'),
-            f'The simple collision count is not correct.'
+            'The simple collision count is not correct.'
         )
 
     def assert_material(self, asset_name, material_name, material_index, exists):
@@ -619,7 +609,7 @@ class BaseSend2ueTestCase(BaseTestCase):
         self.blender.set_addon_property('scene', 'send2ue', 'import_grooms', False)
 
         self.send2ue_operation()
-        self.log(f'Checking that only animations were imported when other import options are off...')
+        self.log('Checking that only animations were imported when other import options are off...')
 
         self.assert_mesh_import(object_name, False)
         for groom_name in groom_names:
@@ -632,7 +622,7 @@ class BaseSend2ueTestCase(BaseTestCase):
         self.blender.set_addon_property('scene', 'send2ue', 'import_animations', True)
         self.remove_from_collection([object_name], 'Export')
         self.send2ue_operation()
-        self.log(f'Checking that only animations were imported...')
+        self.log('Checking that only animations were imported...')
         self.assert_mesh_import(object_name, False)
         for animation_name in animation_names:
             self.assert_animation_import(animation_name, True)
@@ -1276,256 +1266,3 @@ class SkipSend2UeTests(unittest.TestCase):
     @unittest.skip
     def test_extension(self):
         pass
-
-
-class BaseUe2RigifyTestCase(BaseTestCase):
-    def __init__(self, *args, **kwargs):
-        super(BaseUe2RigifyTestCase, self).__init__(*args, **kwargs)
-        self.addon_name = 'ue2rigify'
-
-    def setUp(self):
-        super(BaseUe2RigifyTestCase, self).setUp()
-
-        # enable the rigify addon
-        self.blender.enable_addon('rigify')
-
-    def get_bone_locations(self, rig_name, animation_names, bone_names, frames, control_rig_name=None):
-        data = []
-        for animation_name in animation_names:
-            for bone_name in bone_names:
-                for frame in frames:
-                    location = self.blender.get_world_bone_translation_for_frame(
-                        rig_name,
-                        bone_name,
-                        animation_name,
-                        frame,
-                        control_rig_name
-                    )
-                    data.append(
-                        (animation_name, bone_name, frame, location)
-                    )
-        return data
-
-    def assert_bone_locations(self, rig_name, bones_data1, bones_data2):
-        for index, (animation, bone, frame, location1) in enumerate(bones_data1):
-            _, _, _, location2 = bones_data2[index]
-            self.assertTrue(
-                location1 == location2,
-                (
-                    f'The world location {location1} of bone "{bone}" on "{rig_name}" does not match the world '
-                    f'location {location2} of bone "{bone}" at frame {frame} in animation "{animation}".'
-                )
-            )
-
-    def assert_animation_translation(
-        self,
-        source_rig_name,
-        control_rig_name,
-        animation_names,
-        bone_names,
-        frames,
-        ik_fk_switch=None
-    ):
-        source_mode = self.get_bone_locations(source_rig_name, animation_names, bone_names, frames)
-        self.blender.run_addon_operator(self.addon_name, 'switch_modes', [], {'mode': 'CONTROL'})
-        control_mode = self.get_bone_locations(source_rig_name, animation_names, bone_names, frames, control_rig_name)
-        self.log(
-            f'Checking "{source_rig_name}" world location of bones after switch to control mode...'
-        )
-        # check that the bone locations still match after the mode change
-        self.assert_bone_locations(source_rig_name, source_mode, control_mode)
-
-        # turn on iks
-        if ik_fk_switch:
-            self.log(f'Turning on IK/FK switch for {list(ik_fk_switch.values())}...')
-            self.blender.set_rigify_ik_fk(control_rig_name, ik_fk_switch, 0.0)
-            control_mode = self.get_bone_locations(
-                source_rig_name,
-                animation_names,
-                bone_names,
-                frames,
-                control_rig_name
-            )
-
-        self.blender.run_addon_operator(self.addon_name, 'bake_from_rig_to_rig')
-        post_bake = self.get_bone_locations(source_rig_name, animation_names, bone_names, frames)
-
-        self.log(
-            f'Checking "{source_rig_name}" to see the bones are in the same world location after the bake...'
-        )
-        # check that the bone locations still match after the bake
-        self.assert_bone_locations(source_rig_name, control_mode, post_bake)
-
-    def run_modes_tests(self, rigs_and_modes):
-        for rig_name, data in rigs_and_modes.items():
-            template = data.get('template')
-            modes = data.get('modes')
-
-            self.blender.set_addon_property('scene', 'ue2rigify', 'source_rig', rig_name, 'object')
-            self.blender.set_addon_property('scene', 'ue2rigify', 'selected_rig_template', template)
-            for mode in modes:
-                self.log(f'switching "{rig_name}" to "{mode}" mode...')
-                self.blender.set_addon_property('scene', self.addon_name, 'selected_mode', mode)
-                previous_mode = self.blender.get_addon_property('scene', 'ue2rigify', 'previous_mode')
-                self.assertEqual(
-                    mode,
-                    previous_mode,
-                    f'The selected mode "{previous_mode}" failed to switch to "{mode}" on "{rig_name}".'
-                )
-
-    def run_new_template_tests(self, rigs_and_templates):
-        for rig_name, data in rigs_and_templates.items():
-            new_template_name = data.get('new_template_name')
-            starter_template_name = data.get('starter_template_name')
-            fk_to_source = data.get('fk_to_source')
-            source_to_deform = data.get('source_to_deform')
-
-            self.blender.set_addon_property('scene', self.addon_name, 'source_rig', rig_name, 'object')
-            self.blender.set_addon_property('scene', self.addon_name, 'selected_mode', 'SOURCE')
-            self.blender.set_addon_property('scene', self.addon_name, 'selected_rig_template', 'create_new')
-            self.blender.set_addon_property(
-                'scene',
-                self.addon_name,
-                'selected_starter_metarig_template',
-                starter_template_name
-            )
-            self.blender.set_addon_property('scene', 'ue2rigify', 'new_template_name', new_template_name)
-
-            self.log(f'Saving new template "{new_template_name}"...')
-            self.blender.run_addon_operator(self.addon_name, 'save_metarig')
-
-            # create some fk to source nodes
-            self.blender.set_addon_property('scene', self.addon_name, 'selected_mode', 'FK_TO_SOURCE')
-            for fk_bone_name, source_bone_name in fk_to_source.items():
-                self.blender.select_bones('rig', [fk_bone_name])
-                self.blender.select_bones(rig_name, [source_bone_name])
-                self.blender.run_addon_operator(self.addon_name, 'create_link_from_selected_bones')
-
-            # create some source to deform nodes
-            self.blender.set_addon_property('scene', self.addon_name, 'selected_mode', 'SOURCE_TO_DEFORM')
-            for source_bone_name, deform_bone_name in source_to_deform.items():
-                self.blender.select_bones(rig_name, [source_bone_name])
-                self.blender.select_bones('rig', [deform_bone_name])
-                self.blender.run_addon_operator(self.addon_name, 'create_link_from_selected_bones')
-
-            saved_node_data = self.blender.get_addon_property('scene', self.addon_name, 'saved_node_data')
-            saved_links_data = self.blender.get_addon_property('scene', self.addon_name, 'saved_links_data')
-            saved_metarig_data = self.blender.get_addon_property('scene', self.addon_name, 'saved_metarig_data')
-
-            # check that each of the template files exist
-            for template_file_path in [saved_metarig_data, saved_node_data, saved_links_data]:
-                self.log(f'Checking that "{template_file_path}" exists...')
-                self.assertTrue(
-                    self.blender.path_exists(template_file_path),
-                    f'"{template_file_path}" does not exist!'
-                )
-
-            # remove the template
-            self.log(f'Removing template "{new_template_name}"...')
-            self.blender.run_addon_operator(
-                self.addon_name,
-                'remove_rig_template',
-                None,
-                {'template': new_template_name}
-            )
-
-    def run_baking_tests(self, rigs_and_modes):
-        for rig_name, data in rigs_and_modes.items():
-            template = data.get('template')
-            control_rig_name = data.get('control_rig')
-            animation_names = data.get('animations')
-            bone_names = data.get('bones')
-            frames = data.get('frames')
-            ik_fk_switch = data.get('ik_fk_switch')
-
-            self.blender.set_addon_property('scene', self.addon_name, 'source_rig', rig_name, 'object')
-            self.blender.set_addon_property('scene', self.addon_name, 'selected_rig_template', template)
-            self.blender.set_addon_property('scene', self.addon_name, 'overwrite_control_animations', True)
-
-            self.assert_animation_translation(rig_name, control_rig_name, animation_names, bone_names, frames)
-            # self.setUp()
-            self.assert_animation_translation(
-                rig_name,
-                control_rig_name,
-                animation_names,
-                bone_names,
-                frames,
-                ik_fk_switch
-            )
-
-    def run_template_sharing_tests(self, rigs_and_templates):
-        for rig_name, data in rigs_and_templates.items():
-            template_name = data.get('template')
-
-            self.blender.set_addon_property('scene', self.addon_name, 'source_rig', rig_name, 'object')
-            template_file_name = f'{template_name}_test.zip'
-            file_path = os.path.join(self.test_folder, 'test_files', 'data', template_file_name)
-            # make the path a linux path if in the test environment
-            if self.test_environment:
-                file_path = os.path.normpath(file_path).replace(os.path.sep, '/')
-
-            # export the template
-            self.log(f'Exporting template "{template_name}"...')
-            self.blender.set_addon_property('scene', self.addon_name, 'selected_export_template', template_name)
-            self.blender.run_addon_operator(self.addon_name, 'export_rig_template', None, {'filepath': file_path})
-
-            # import the template
-            self.log(f'Importing template "{template_name}"...')
-            self.blender.run_addon_operator(self.addon_name, 'import_rig_template', None, {'filepath': file_path})
-
-            base_path = [
-                self.ue2rigify.constants.ToolInfo.NAME.value,
-                'resources',
-                'rig_templates',
-                'b4_0' if int(os.environ.get('BLENDER_VERSION', '4.1').split('.')[0]) >= 4 else 'b3_6',
-                f'{template_name}_test'.lower()
-            ]
-
-            template_file_paths = [
-                base_path + ['metarig.py'],
-                base_path + ['source_to_deform_links.json'],
-                base_path + ['source_to_deform_nodes.json'],
-                base_path + ['fk_to_source_nodes.json'],
-                base_path + ['fk_to_source_links.json']
-            ]
-
-            for template_file_path in template_file_paths:
-                self.assertTrue(
-                    self.blender.has_temp_file(template_file_path),
-                    f'The template file "{os.path.join(*template_file_path)}" does not exist when it should.'
-                )
-
-            # remove the template
-            self.log(f'Removing template "{template_name}"...')
-            self.blender.run_addon_operator(
-                self.addon_name,
-                'remove_rig_template',
-                None,
-                {'template': f'{template_name.lower()}_test'}
-            )
-            for template_file_path in template_file_paths:
-                self.assertFalse(
-                    self.blender.has_temp_file(template_file_path),
-                    f'The template file "{os.path.join(*template_file_path)}" exists when it should have been removed.'
-                )
-
-    def test_modes(self):
-        """
-        Switches through each mode.
-        """
-        raise NotImplementedError('This test case must be implemented or skipped')
-
-    def test_new_template(self):
-        """
-        Tests creating a new template.
-        https://github.com/EpicGamesExt/BlenderTools/issues/233
-        """
-        raise NotImplementedError('This test case must be implemented or skipped')
-
-    def test_baking(self):
-        """
-        related issue:
-        This tests that baking the bone transforms is correct.
-        https://github.com/EpicGamesExt/BlenderTools/issues/238
-        """
-        raise NotImplementedError('This test case must be implemented or skipped')

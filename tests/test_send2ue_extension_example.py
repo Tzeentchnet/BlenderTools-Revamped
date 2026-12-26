@@ -1,4 +1,3 @@
-import unittest
 import os
 from utils.base_test_case import BaseSend2ueTestCaseCore, SkipSend2UeTests
 from test_send2ue_cubes import TestSend2UeCubes

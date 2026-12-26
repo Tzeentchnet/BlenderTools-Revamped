@@ -1,6 +1,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import os
+import re
 import bpy
 from ..dependencies.unreal import is_connected
 from ..dependencies.unreal import UnrealRemoteCalls as UnrealCalls
@@ -27,15 +28,25 @@ def resolve_path(path):
     :param str path: The input path
     :return str: The expanded path
     """
-    # Check for a relative path input. Relative paths are represented
-    # by '//' eg. '//another/path/relative/to/blend_file'
-    if path.startswith('//') or path.startswith('./'):
-        # Build an absolute path resolving the relative path from the blend file
-        path = os.path.join(
-            os.path.dirname(bpy.data.filepath),
-            path.replace("//", "./")
-        )
-    return os.path.normpath(os.path.abspath(path))
+    # Blender paths that are relative to the .blend file start with '//' eg. '//another/path/relative/to/blend_file'
+    if path.startswith(('./', '.\\')):
+        path = f'//{path[2:]}'
+    return os.path.normpath(os.path.abspath(bpy.path.abspath(path)))
+
+
+def get_existing_folder(path):
+    """
+    Gets the closest folder that exists.
+
+    :param str path: The full path to a folder that might not exist yet.
+    :return str: The path itself, or the first of its parents that exists. Empty if there is none.
+    """
+    while not os.path.isdir(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            return ''
+        path = parent
+    return path
 
 
 def format_asset_path(game_reference):
@@ -45,7 +56,7 @@ def format_asset_path(game_reference):
     :param str game_reference: The game reference copied to the clipboard from the unreal asset.
     :return str: The formatted game folder path.
     """
-    if game_reference[-1] == "'":
+    if game_reference.endswith("'"):
         return game_reference.split("'")[-2].split(".")[0]
 
     if not game_reference.startswith('/'):
@@ -61,12 +72,12 @@ def format_folder_path(game_reference):
     :param str game_reference: The game reference copied to the clipboard from the unreal asset.
     :return str: The formatted game folder path.
     """
-    folder_path = game_reference.replace('\\', '/').replace(r'\\', '/').replace('//', '/')
+    folder_path = re.sub(r'[\\/]+', '/', game_reference)
 
     if folder_path:
         if folder_path[-1] == "'":
-            asset_name = format_asset_path(folder_path).split('/')[-1]
-            folder_path = format_asset_path(folder_path).replace(asset_name, '')
+            # only keep the folder of the asset
+            folder_path = format_asset_path(folder_path).rpartition('/')[0]
 
         if not folder_path.endswith('/'):
             folder_path = f'{folder_path}/'
@@ -91,18 +102,8 @@ def auto_format_unreal_folder_path(name, properties):
 
     value = getattr(properties, name)
     formatted_value = format_folder_path(value)
-    if value:
-        if value != formatted_value:
-            setattr(properties, name, formatted_value)
-
-            # Ensure unreal editor is open
-            if not is_connected():
-                error_message = f'No Unreal Editor connection. Folder path "{formatted_value}" can not be validated.'
-                set_property_error_message(
-                    name,
-                    error_message
-                )
-                return error_message
+    if value and value != formatted_value:
+        setattr(properties, name, formatted_value)
 
     # Make sure the mesh path to unreal is correct as the engine will hard crash if passed an incorrect path
     if not formatted_value:
@@ -117,13 +118,19 @@ def auto_format_unreal_folder_path(name, properties):
             name,
             error_message
         )
-    elif not len(formatted_value.split('/')) >= 2:
+    elif formatted_value == '/':
         error_message = 'Please specify at least a root folder location.'
         set_property_error_message(
             name,
             error_message
         )
-    elif not error_message and not UnrealRemoteCalls.directory_exists('/'.join(formatted_value.split('/')[:2])):
+    elif not is_connected():
+        error_message = f'No Unreal Editor connection. Folder path "{formatted_value}" can not be validated.'
+        set_property_error_message(
+            name,
+            error_message
+        )
+    elif not UnrealRemoteCalls.directory_exists('/'.join(formatted_value.split('/')[:2])):
         root_folder = '/'.join(formatted_value.split('/')[:2])
         error_message = f'The root folder "{root_folder}" does not exist in your unreal project.'
         set_property_error_message(
@@ -151,25 +158,19 @@ def auto_format_disk_folder_path(name, properties):
     if value != formatted_value:
         setattr(properties, name, formatted_value)
 
-        if bpy.data.filepath and formatted_value.startswith(('//', './', '.\\')):
-            formatted_value = resolve_path(formatted_value)
-
-        elif formatted_value.startswith(('//', './', '.\\')):
-            error_message = 'Relative paths can only be used if this file is saved.'
-
-        # check that the folder exists
-        if os.path.exists(formatted_value):
-            # test the folder permissions
-            if not os.access(formatted_value, os.W_OK):
-                error_message = f'The permissions of "{formatted_value}" will not allow files to write to it.'
-        else:
+    if not formatted_value:
+        error_message = 'Please specify a folder on disk where your asset will be exported.'
+    elif not bpy.data.filepath and formatted_value.startswith(('//', './', '.\\')):
+        error_message = 'Relative paths can only be used if this file is saved.'
+    else:
+        # the export creates folders that don't exist yet
+        existing_folder = get_existing_folder(resolve_path(formatted_value))
+        if not existing_folder:
             error_message = f'"{formatted_value}" does not exist on disk.'
+        elif not os.access(existing_folder, os.W_OK):
+            error_message = f'The permissions of "{existing_folder}" will not allow files to write to it.'
 
-        set_property_error_message(
-            name,
-            error_message
-        )
-
+    set_property_error_message(name, error_message)
     return error_message
 
 

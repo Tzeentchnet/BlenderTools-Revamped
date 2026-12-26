@@ -1,10 +1,9 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import json
-import math
 import os
 import bpy
-from . import utilities, validations, settings, ingest, extension, io
+from . import utilities, validations, settings, ingest, extension, fbx
 from ..constants import BlenderTypes, UnrealTypes, FileTypes, PreFixToken, ToolInfo, ExtensionTasks
 
 
@@ -45,9 +44,8 @@ def export_lods(asset_id, asset_name, properties):
                     asset_type = utilities.get_mesh_unreal_type(mesh_object)
                     file_path = get_file_path(mesh_object.name, properties, asset_type, lod=True)
                     export_mesh(asset_id, mesh_object, properties, lod=lod_index)
-                    if file_path:
-                        lods[str(lod_index)] = file_path
-        return lods
+                    lods[str(lod_index)] = file_path
+    return lods
 
 
 def set_parent_rig_selection(mesh_object, properties):
@@ -80,26 +78,14 @@ def export_fbx_file(file_path, export_settings):
     :param str file_path: A file path where the file will be exported.
     :param dict export_settings: A dictionary of blender export settings for the specific file type.
     """
-    major_version = bpy.app.version[0] # type: ignore
-    
-    if major_version <= 3:
-        io.fbx_b3.export(
-            filepath=file_path,
-            use_selection=True,
-            bake_anim_use_nla_strips=True,
-            bake_anim_use_all_actions=False,
-            object_types={'ARMATURE', 'MESH', 'EMPTY'},
-            **export_settings
-        )
-    elif major_version >= 4:
-        io.fbx_b4.export(
-            filepath=file_path,
-            use_selection=True,
-            bake_anim_use_nla_strips=True,
-            bake_anim_use_all_actions=False,
-            object_types={'ARMATURE', 'MESH', 'EMPTY'},
-            **export_settings
-        )
+    fbx.export(
+        filepath=file_path,
+        use_selection=True,
+        bake_anim_use_nla_strips=True,
+        bake_anim_use_all_actions=False,
+        object_types={'ARMATURE', 'MESH', 'EMPTY'},
+        **export_settings
+    )
 
 
 def export_alembic_file(file_path, export_settings):
@@ -111,9 +97,9 @@ def export_alembic_file(file_path, export_settings):
     """
     bpy.ops.wm.alembic_export(
         filepath=file_path,
+        start=1,
         end=1,
         selected=True,
-        visible_objects_only=True,
         export_hair=True,
         export_particles=False,
         evaluation_mode='RENDER',
@@ -121,10 +107,11 @@ def export_alembic_file(file_path, export_settings):
     )
 
 
-def export_custom_property_fcurves(action_name, properties):
+def export_custom_property_fcurves(rig_object, action_name, properties):
     """
     Exports custom property fcurves to a file.
 
+    :param object rig_object: A object of type armature with animation data.
     :param str action_name: The name of the action to export.
     :param object properties: The property group that contains variables that maintain the addon's correct state.
     """
@@ -132,13 +119,12 @@ def export_custom_property_fcurves(action_name, properties):
     file_path = bpy.context.window_manager.send2ue.asset_data[asset_id]['file_path']
 
     fcurve_file_path = None
-    fcurve_data = utilities.get_custom_property_fcurve_data(action_name)
+    fcurve_data = utilities.get_custom_property_fcurve_data(action_name, rig_object)
     if fcurve_data and properties.export_custom_property_fcurves:
         file_path, file_extension = os.path.splitext(file_path)
         fcurve_file_path = ToolInfo.FCURVE_FILE.value.format(file_path=file_path)
-        if fcurve_data:
-            with open(fcurve_file_path, 'w') as fcurves_file:
-                json.dump(fcurve_data, fcurves_file)
+        with open(fcurve_file_path, 'w', encoding='utf-8') as fcurves_file:
+            json.dump(fcurve_data, fcurves_file)
 
     bpy.context.window_manager.send2ue.asset_data[asset_id]['fcurve_file_path'] = fcurve_file_path
 
@@ -163,9 +149,7 @@ def export_file(properties, lod=0, file_type=FileTypes.FBX):
         file_path = asset_data['lods'][str(lod)]
 
     # if the folder does not exist create it
-    folder_path = os.path.abspath(os.path.join(file_path, os.pardir))
-    if not os.path.exists(folder_path):
-        os.makedirs(folder_path)
+    os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
 
     # get blender export settings
     export_settings = {}
@@ -198,7 +182,8 @@ def get_asset_sockets(asset_name, properties):
                     child.matrix_local.translation
                 )
                 relative_rotation = utilities.convert_blender_rotation_to_unreal_rotation(
-                    child.rotation_euler
+                    # this is independent of the rotation mode, and includes the parent inverse
+                    child.matrix_local.to_euler()
                 )
                 socket_data[name] = {
                     'relative_location': relative_location,
@@ -278,7 +263,7 @@ def export_animation(asset_id, rig_object, action_name, properties):
     export_file(properties)
 
     # export custom property fcurves
-    export_custom_property_fcurves(action_name, properties)
+    export_custom_property_fcurves(rig_object, action_name, properties)
 
     # ensure the rigs are in rest position before setting the mute values
     utilities.clear_pose(rig_object)
@@ -421,8 +406,7 @@ def create_mesh_data(mesh_objects, rig_objects, properties):
         if properties.import_lods and utilities.get_lod_index(mesh_object.name, properties) != 0:
             continue
 
-        # TODO: don't think this block is needed, how would the code ever reach this block since all LODs except LOD0 are skipped?
-        # check each previous asset name for its lod mesh
+        # different object names can lead to the same asset name, i.e. when special characters are replaced
         for previous_asset in previous_asset_names:
             if utilities.is_lod_of(previous_asset, mesh_object.name, properties):
                 already_exported = True
@@ -551,5 +535,3 @@ def send2ue(properties):
         # create the asset data
         create_asset_data(properties)
         ingest.assets(properties)
-
-    bpy.context.window_manager.send2ue.object_collection_override.clear() # type: ignore

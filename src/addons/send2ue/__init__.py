@@ -1,44 +1,44 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-import bpy
 import os
 import importlib
-from . import operators, properties, constants
+import bpy
+from . import constants, operators, properties
+from .core import actions, export, extension, fbx, features, formatting, ingest, public_api, settings, utilities, validations
 from .dependencies import remote_execution, unreal
-from .ui import header_menu, addon_preferences, file_browser, dialog
-from .core import formatting, validations, settings, utilities, export, ingest, extension, io
+from .ui import addon_preferences, dialog, file_browser, header_menu
 
-bl_info = {
-    "name": "Send to Unreal",
-    "author": "Epic Games Inc (now a community fork)",
-    "version": (2, 6, 8),
-    "blender": (3, 6, 0),
-    "location": "Header > Pipeline > Send to Unreal",
-    "description": "Sends an asset to the first open Unreal Editor instance on your machine.",
-    "warning": "",
-    "wiki_url": "https://poly-hammer.github.io/BlenderTools/send2ue",
-    "category": "Pipeline",
-}
-
+# in the order that they have to be reloaded during development
 modules = [
-    export,
-    ingest,
-    settings,
-    unreal,
-    utilities,
-    formatting,
-    validations,
-    dialog,
-    file_browser,
-    operators,
-    properties,
     constants,
+    features,
+    actions,
+    unreal,
     remote_execution,
-    addon_preferences,
+    settings,
+    formatting,
+    header_menu,
+    utilities,
+    public_api,
     extension,
-    io.fbx_b3,
-    io.fbx_b4
+    fbx,
+    validations,
+    ingest,
+    export,
+    properties,
+    addon_preferences,
+    file_browser,
+    dialog,
+    operators
 ]
+
+
+@bpy.app.handlers.persistent
+def on_load_post(*args):
+    """
+    Sets up the project every time that a file is opened.
+    """
+    utilities.setup_project()
 
 
 def register():
@@ -51,25 +51,22 @@ def register():
             importlib.reload(module)
 
     try:
-        # register the properties
-        properties.register()
-
-        # register the operators
-        operators.register()
-
-        # register the header menu
-        header_menu.register()
-
-        # register the addon preferences
+        # the preferences go first, because they have the folders that the extensions are loaded from
         addon_preferences.register()
-
-    except RuntimeError as error:
-        print(error)
+        properties.register()
+        operators.register()
+        header_menu.register()
+        dialog.register()
+    except Exception:
+        # don't leave a part of the classes behind, because then the addon can't be enabled again
+        unregister()
+        raise
 
     # add an event handler that will run on new file loads
-    bpy.app.handlers.load_post.append(bpy.app.handlers.persistent(utilities.setup_project))
+    if on_load_post not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(on_load_post)
 
-    # add a function to the event timer that will fire after the addon is enabled
+    # the scene is not accessible yet, so finish the setup right after the addon is enabled
     bpy.app.timers.register(utilities.addon_enabled, first_interval=0.1)
 
 
@@ -77,28 +74,21 @@ def unregister():
     """
     Unregisters the addon classes when the addon is disabled.
     """
-    # remove event handlers
-    if utilities.setup_project in bpy.app.handlers.load_post:
-        bpy.app.handlers.load_post.remove(utilities.setup_project)
+    if on_load_post in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(on_load_post)
 
-    try:
-        # remove the pipeline menu
-        header_menu.remove_parent_menu()
+    if bpy.app.timers.is_registered(utilities.addon_enabled):
+        bpy.app.timers.unregister(utilities.addon_enabled)
 
-        # unregister the header menu
-        header_menu.unregister()
+    dialog.unregister()
+    header_menu.unregister()
+    operators.unregister()
+    properties.unregister()
+    addon_preferences.unregister()
 
-        # register the addon preferences
-        addon_preferences.unregister()
-
-        # unregister the operators
-        operators.unregister()
-
-        # unregister the properties
-        properties.unregister()
-
-    except RuntimeError as error:
-        print(error)
+    # the extension files are loaded again when the addon is enabled
+    extension.ExtensionFactory.clear_cache()
+    public_api.unregister()
 
     # remove the temp data
     utilities.remove_temp_data()

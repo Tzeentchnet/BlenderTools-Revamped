@@ -3,8 +3,8 @@
 import re
 import os
 import bpy
-from . import utilities, formatting, extension
-from ..constants import BlenderTypes, PathModes, ToolInfo, Extensions, ExtensionTasks, RegexPresets
+from . import utilities, formatting
+from ..constants import BlenderTypes, PathModes, ToolInfo, ExtensionTasks, RegexPresets
 from ..dependencies.unreal import UnrealRemoteCalls as UnrealCalls
 from ..dependencies.rpc.factory import make_remote
 
@@ -66,6 +66,18 @@ class ValidationManager:
 
         return True
 
+    def is_importing_grooms(self):
+        """
+        Checks if there are grooms that will be imported into unreal.
+
+        :return bool: Whether grooms are imported.
+        """
+        return bool(
+            self.hair_objects and
+            self.properties.import_grooms and
+            self.properties.path_mode != PathModes.SEND_TO_DISK.value
+        )
+
     @staticmethod
     def validate_collections_exist():
         """
@@ -112,8 +124,8 @@ class ValidationManager:
         Checks that the unit scale is correct.
         """
         if self.properties.validate_scene_scale:
-            length_unit = str(round(bpy.context.scene.unit_settings.scale_length, 1))
-            if length_unit != "1.0":
+            length_unit = round(bpy.context.scene.unit_settings.scale_length, 4)
+            if length_unit != 1:
                 utilities.report_error(
                     f'The scene scale "{length_unit}" is not 1. Please change it to 1, '
                     f'or disable this validation.'
@@ -126,10 +138,11 @@ class ValidationManager:
         Checks that the frame rate is correct.
         """
         if self.properties.validate_time_units != 'off':
-            time_unit = str(bpy.context.scene.render.fps)
-            if time_unit != self.properties.validate_time_units:
+            frame_rate = utilities.get_frame_rate()
+            # the options are rounded, i.e. 29.97 stands for 30 / 1.001
+            if abs(frame_rate - float(self.properties.validate_time_units)) > 0.005:
                 utilities.report_error(
-                    f'The frame rate "{time_unit}" is not recommended. Please change to '
+                    f'The frame rate "{round(frame_rate, 2):g}" is not recommended. Please change to '
                     f'"{self.properties.validate_time_units}" in your render settings before continuing, '
                     f'or disable this validation.'
                 )
@@ -150,6 +163,8 @@ class ValidationManager:
                     'disk_mesh_folder_path',
                     'disk_animation_folder_path'
                 ]
+                if self.properties.import_grooms and self.hair_objects:
+                    property_names.append('disk_groom_folder_path')
                 for property_name in property_names:
                     error_message = formatting.auto_format_disk_folder_path(property_name, self.properties)
                     if error_message:
@@ -170,6 +185,8 @@ class ValidationManager:
                     'unreal_mesh_folder_path',
                     'unreal_animation_folder_path'
                 ]
+                if self.properties.import_grooms and self.hair_objects:
+                    property_names.append('unreal_groom_folder_path')
                 for property_name in property_names:
                     error_message = formatting.auto_format_unreal_folder_path(property_name, self.properties)
                     if error_message:
@@ -211,7 +228,11 @@ class ValidationManager:
                     # for each polygon check for its material index
                     for polygon in mesh_object.data.polygons:
                         if polygon.material_index >= len(mesh_object.material_slots):
-                            utilities.report_error('Material index out of bounds!', f'Object "{mesh_object.name}" at polygon #{polygon.index} references invalid material index #{polygon.material_index}.')
+                            utilities.report_error(
+                                'Material index out of bounds!',
+                                f'Object "{mesh_object.name}" at polygon #{polygon.index} references invalid material '
+                                f'index #{polygon.material_index}.'
+                            )
                             return False
 
                         material = mesh_object.material_slots[polygon.material_index].name
@@ -222,7 +243,7 @@ class ValidationManager:
                     # iterate over unused materials and report about them
                     if material_slots:
                         for material_slot in material_slots:
-                            utilities.report_error(f'Mesh "{mesh_object.name}" has a unused material "{material_slot}"')
+                            utilities.report_error(f'Mesh "{mesh_object.name}" has an unused material "{material_slot}"')
                             return False
         return True
 
@@ -251,15 +272,19 @@ class ValidationManager:
                 # check each material slot on the mesh
                 for material_slot in mesh_object.material_slots:
                     # check each node in the material
-                    for node in material_slot.material.node_tree.nodes:
+                    material = material_slot.material
+                    if not material or not material.node_tree:
+                        continue
+
+                    for node in material.node_tree.nodes:
                         # check to see if the material has an image
                         if node.type == 'TEX_IMAGE':
                             image = node.image
-                            if image.source == 'FILE':
+                            if image and image.source == 'FILE' and not image.packed_file:
                                 if not os.path.exists(image.filepath_from_user()):
                                     utilities.report_error(
-                                        f'Mesh "{mesh_object.name}" has a material "{material_slot.material.name}" that '
-                                        f'contains a missing image "{node.image.name}".'
+                                        f'Mesh "{mesh_object.name}" has a material "{material.name}" that '
+                                        f'contains a missing image "{image.name}".'
                                     )
                                     return False
         return True
@@ -270,16 +295,11 @@ class ValidationManager:
         """
         if self.properties.validate_armature_transforms:
             for scene_object in self.rig_objects:
-                non_zero_transforms = []
-
-                # check the scale values
-                if scene_object.scale[:] != (1.0, 1.0, 1.0):
-                    non_zero_transforms.append(f'scale {scene_object.scale[:]}')
-
-                if non_zero_transforms:
+                if any(abs(value - 1) > 1e-5 for value in scene_object.scale):
+                    scale = ', '.join(f'{value:g}' for value in scene_object.scale)
                     utilities.report_error(
-                        f'"{scene_object.name}" has un-applied transforms "{", ".join(non_zero_transforms)}". These must '
-                        f'be zero to avoid unexpected results. Otherwise, turn off this validation to ignore.'
+                        f'"{scene_object.name}" has an un-applied scale of "{scale}". It must be 1 to avoid unexpected '
+                        f'results. Please apply the scale, or turn off this validation to ignore.'
                     )
                     return False
         return True
@@ -288,7 +308,7 @@ class ValidationManager:
         """
         Checks whether the required unreal plugins are enabled.
         """
-        if self.properties.validate_unreal_plugins and self.properties.import_grooms and self.hair_objects:
+        if self.properties.validate_unreal_plugins and self.is_importing_grooms():
             # A dictionary of plugins where the key is the plugin name and value is the plugin label.
             groom_plugins = {
                 'HairStrands': 'Groom',
@@ -309,7 +329,7 @@ class ValidationManager:
         """
         Checks whether the required project settings are set.
         """
-        if self.properties.validate_project_settings and self.properties.import_grooms and self.hair_objects:
+        if self.properties.validate_project_settings and self.is_importing_grooms():
             required_project_settings = {
                 'Support Compute Skin Cache': {
                     'setting_name': 'r.SkinCache.CompileShaders',
@@ -336,16 +356,6 @@ class ValidationManager:
                         )
                     )
                     return False
-        
-        if self.properties.validate_project_settings and self.properties.path_mode != PathModes.SEND_TO_DISK.value:
-            if not UnrealRemoteCalls.is_using_legacy_fbx_importer():
-                utilities.report_error(
-                    "The Legacy FBX Importer must be used instead of Scene Interchange. Please run this command in the "
-                    "Unreal Editor: Interchange.FeatureFlags.Import.FBX False. Otherwise, persist this in the project's "
-                    "DefaultEngine.ini file."
-                )
-                return False
-
         return True
 
     # TODO: temporary validation before lods support for groom is added
@@ -353,7 +363,7 @@ class ValidationManager:
         """
         Checks that import groom and import lods are not both selected.
         """
-        if self.properties.import_lods and self.properties.import_grooms:
+        if self.properties.import_lods and self.properties.import_grooms and self.hair_objects:
             utilities.report_error(
                 'Groom LODs are currently unsupported at this time. Please disable either import LODs or import groom.'
             )
@@ -409,14 +419,13 @@ class ValidationManager:
                             missing_vertex_groups.append(mesh_object.name)
 
         if missing_vertex_groups:
-            mesh_names = ''.join([f'"{mesh_name}"' for mesh_name in missing_vertex_groups])
+            mesh_names = ', '.join([f'"{mesh_name}"' for mesh_name in missing_vertex_groups])
 
             utilities.report_error(
-                f"The following blender object(s) {mesh_names} have an armature modifier that "
+                f"The following blender object(s) {mesh_names} have an armature modifier "
                 f"that should be assigned to vertex groups, yet no vertex groups were found. To fix this, assign "
                 f"the vertices on your rig's mesh to vertex groups that match the armature's bone names. "
                 f"Otherwise disable this validation."
             )
             return False
         return True
-

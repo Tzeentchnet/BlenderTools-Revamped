@@ -1,14 +1,22 @@
 schema_version = "1.0.0"
 id = "ue2rigify"
-version = "1.7.6"
+version = "2.0.0"
 name = "UE to Rigify"
-tagline = "Retarget Unreal rigs with Rigify controls"
+tagline = "Animate Unreal rigs with Rigify controls"
 maintainer = "Blender Tools maintainers"
 type = "add-on"
 website = "https://poly-hammer.github.io/BlenderTools/ue2rigify"
 tags = ["Animation", "Rigging"]
-blender_version_min = "4.2.0"
+blender_version_min = "5.0.0"
 license = ["SPDX:MIT"]
 
+# Blender only accepts up to 64 characters, and no period at the end
 [permissions]
-files = "Read and write rig templates, exported template data, and saved mapping files."
+files = "Read and write rig templates"
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "*.pyc",
+  ".*",
+]

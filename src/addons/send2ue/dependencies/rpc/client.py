@@ -1,3 +1,4 @@
+import builtins
 import os
 import re
 import logging
@@ -21,7 +22,7 @@ TRACEBACK_FILE = Path(os.environ.get('RPC_TRACEBACK_FILE', Path(tempfile.gettemp
 class RPCUnmarshaller(Unmarshaller):
     def __init__(self, *args, **kwargs):
         Unmarshaller.__init__(self, *args, **kwargs)
-        self.error_pattern = re.compile(r'(?P<exception>[^:]*):(?P<exception_message>.*$)')
+        self.error_pattern = re.compile(r'(?P<exception>[^:]*):(?P<exception_message>.*)$', re.DOTALL)
         self.builtin_exceptions = self._get_built_in_exceptions()
 
     @staticmethod
@@ -39,7 +40,7 @@ class RPCUnmarshaller(Unmarshaller):
         Gets a list of the built in exception classes in python.
         """
         builtin_exceptions = []
-        for _, builtin_class in globals().get('__builtins__', {}).items():
+        for _, builtin_class in vars(builtins).items():
             if inspect.isclass(builtin_class) and issubclass(builtin_class, BaseException):
                 builtin_exceptions.append(builtin_class)
 
@@ -56,7 +57,7 @@ class RPCUnmarshaller(Unmarshaller):
             marshallables = self._stack[0]
             match = self.error_pattern.match(marshallables.get('faultString', '')) # type: ignore
             if match:
-                exception_name = match.group('exception').strip("<class '").strip("'>")
+                exception_name = match.group('exception').removeprefix("<class '").removesuffix("'>")
                 exception_message = match.group('exception_message')
 
                 if exception_name:

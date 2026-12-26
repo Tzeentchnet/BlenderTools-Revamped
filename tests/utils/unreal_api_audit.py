@@ -209,7 +209,7 @@ API_CHECKS = [
             'set_lod_build_settings',
             'get_lod_build_settings',
             'regenerate_lod',
-            'remove_lo_ds',
+            'remove_lods',
         ],
     },
     {

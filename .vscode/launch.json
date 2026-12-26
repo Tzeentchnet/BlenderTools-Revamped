@@ -104,9 +104,7 @@
         "test_send2ue_extension_instance_assets.py",
         "test_send2ue_extension_use_collections_as_folders.py",
         "test_send2ue_extension_use_immediate_parent_name.py",
-        "test_send2ue_mannequins.py",
-        "test_ue2rigify_core.py",
-        "test_ue2rigify_mannequins.py"
+        "test_send2ue_mannequins.py"
       ],
       "description": "Which test file to run"
     },

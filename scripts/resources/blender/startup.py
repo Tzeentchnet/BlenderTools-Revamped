@@ -11,33 +11,19 @@ logging.basicConfig(level=logging.DEBUG)
 REPO_ROOT = Path(__file__).parent.parent.parent.parent
 debug = os.environ.get('BLENDER_DEBUGGING_ON', 'no').lower() == 'yes'
 
-ADDONS = {
-    'send2ue': REPO_ROOT / 'src',
-    'ue2rigify': REPO_ROOT / 'src'
-}
+ADDONS = ['send2ue', 'ue2rigify']
+SCRIPTS_FOLDER = REPO_ROOT / 'src'
 
+script_directories = bpy.context.preferences.filepaths.script_directories
+if SCRIPTS_FOLDER not in [Path(item.directory) for item in script_directories]:
+    script_directory = script_directories.new()
+    script_directory.name = 'BlenderTools'
+    script_directory.directory = str(SCRIPTS_FOLDER)
 
-if bpy.app.version[0] > 2: # type: ignore
-    current_script_directories = [
-        Path(i.directory)
-        for i in bpy.context.preferences.filepaths.script_directories.values()
-    ]
+if str(SCRIPTS_FOLDER / 'addons') not in sys.path:
+    sys.path.append(str(SCRIPTS_FOLDER / 'addons'))
 
-
-    for name, scripts_folder in ADDONS.items():
-        if scripts_folder not in current_script_directories:
-            script_directory = bpy.context.preferences.filepaths.script_directories.new()
-            script_directory.name = name # type: ignore
-            script_directory.directory = str(scripts_folder) # type: ignore
-            sys.path.append(os.path.join(str(scripts_folder), 'addons'))
-
-    try:
-        bpy.ops.script.reload()
-    except ValueError:
-        pass
-
-
-for addon in ADDONS.keys():
+for addon in ADDONS:
     try:
         bpy.ops.preferences.addon_enable(module=addon)
     except Exception as e:

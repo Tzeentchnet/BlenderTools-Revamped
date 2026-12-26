@@ -5,8 +5,9 @@ import json
 import time
 import sys
 import inspect
-from xmlrpc.client import ProtocolError
-from http.client import RemoteDisconnected
+from contextlib import contextmanager
+from http.client import HTTPException
+from xmlrpc.client import Error as XmlRpcError
 
 try:
     import unreal
@@ -19,7 +20,13 @@ UNREAL_PORT = int(os.environ.get('UNREAL_PORT', 9998))
 if os.environ.get('TEST_ENVIRONMENT'):
     UNREAL_PORT = int(os.environ.get('UNREAL_PORT', 8998))
 
-unreal_response = ''
+# how many times, and how often in seconds, to look for an open editor
+CONNECTION_ATTEMPTS = 50
+CONNECTION_INTERVAL = 0.1
+
+INTERCHANGE_FBX_VARIABLE = 'Interchange.FeatureFlags.Import.FBX'
+
+unreal_response = {}
 
 
 def get_response():
@@ -35,7 +42,7 @@ def get_response():
             full_output.append('\n'.join([line['output'] for line in output if line['type'] != 'Warning']))
 
         result = unreal_response.get('result')
-        if result != 'None':
+        if result and result != 'None':
             full_output.append(result)
 
         return '\n'.join(full_output)
@@ -89,48 +96,37 @@ def print_python(commands):
         sys.stdout.write(f'{dashes}{"-" * len(label)}{dashes}\n')
 
 
-def run_unreal_python_commands(remote_exec, commands, failed_connection_attempts=0):
+def run_unreal_python_commands(remote_exec, commands):
     """
     Finds the open unreal editor with remote connection enabled, and sends it python commands.
 
     :param object remote_exec: A RemoteExecution instance.
     :param list commands: A list of python commands that will be run by unreal engine.
-    :param int failed_connection_attempts: A counter that keeps track of how many times an editor connection attempt
-    was made.
+    :return str: The stdout produced by the remote python command.
     """
-    if failed_connection_attempts == 0:
-        print_python(commands)
+    global unreal_response
+    print_python(commands)
 
-    # wait a tenth of a second before attempting to connect
-    time.sleep(0.1)
     try:
-        # try to connect to an editor
-        for node in remote_exec.remote_nodes:
-            remote_exec.open_command_connection(node.get("node_id"))
+        for _ in range(CONNECTION_ATTEMPTS):
+            # give the open editors time to respond
+            time.sleep(CONNECTION_INTERVAL)
 
-        # if a connection is made
-        if remote_exec.has_command_connection():
-            # run the import commands and save the response in the global unreal_response variable
-            global unreal_response
-            unreal_response = remote_exec.run_command('\n'.join(commands), unattended=False)
+            for node in remote_exec.remote_nodes:
+                remote_exec.open_command_connection(node.get("node_id"))
+                if remote_exec.has_command_connection():
+                    unreal_response = remote_exec.run_command('\n'.join(commands), unattended=False)
+                    return get_response()
 
-        # otherwise make an other attempt to connect to the engine
-        else:
-            if failed_connection_attempts < 50:
-                run_unreal_python_commands(remote_exec, commands, failed_connection_attempts + 1)
-            else:
-                remote_exec.stop()
-                raise ConnectionError("Could not find an open Unreal Editor instance!")
-
-    # catch all errors
-    except:
-        raise ConnectionError("Could not find an open Unreal Editor instance!")
+    # the remote execution module reports problems with the connection as a RuntimeError
+    except (OSError, RuntimeError) as error:
+        raise ConnectionError(f'The connection to the Unreal Editor failed! {error}') from error
 
     # shutdown the connection
     finally:
         remote_exec.stop()
 
-    return get_response()
+    raise ConnectionError("Could not find an open Unreal Editor instance!")
 
 
 def run_commands(commands):
@@ -161,7 +157,7 @@ def is_connected():
         from .rpc import client
         rpc_client = client.RPCClient(port=UNREAL_PORT)
         return rpc_client.proxy.is_running()
-    except (RemoteDisconnected, ConnectionRefusedError, ProtocolError):
+    except (OSError, HTTPException, XmlRpcError):
         return False
 
 
@@ -189,18 +185,47 @@ def bootstrap_unreal_with_rpc_server():
                     'import sys',
                     'import os',
                     'import threading',
+                    # free the port if a server is still there
                     'for thread in threading.enumerate():',
-                    '\tif thread.name =="UnrealRPCServer":',
-                    '\t\tthread.kill()',
+                    '\tif thread.name == "UnrealRPCServer" and hasattr(thread, "stop"):',
+                    '\t\tthread.stop()',
+                    # another version of the add-on could have been used before in the same editor session
+                    'for name in [name for name in sys.modules if name == "rpc" or name.startswith("rpc.")]:',
+                    '\tdel sys.modules[name]',
                     f'os.environ["RPC_TIME_OUT"] = "{rpc_response_timeout}"',
-                    f'sys.path.append(r"{dependencies_path}")',
-                    'from rpc import unreal_server',
+                    f'os.environ["RPC_PORT"] = "{UNREAL_PORT}"',
+                    f'sys.path.insert(0, {dependencies_path!r})',
+                    'try:',
+                    '\tfrom rpc import unreal_server',
+                    'finally:',
+                    f'\tsys.path.remove({dependencies_path!r})',
                     'rpc_server = unreal_server.RPCServer()',
                     'rpc_server.start(threaded=True)',
                 ]
             )
             if result:
                 raise ConnectionError(result)
+
+
+@contextmanager
+def legacy_fbx_importer():
+    """
+    Uses the legacy FBX importer of Unreal while this context is active. Since Unreal 5.5 the Interchange framework
+    handles FBX files by default, but that ignores part of the import options, and brings in skeletal meshes at the
+    wrong scale.
+    """
+    get_value = unreal.SystemLibrary.get_console_variable_string_value
+    value = get_value(INTERCHANGE_FBX_VARIABLE)
+    # the variable does not exist in older versions
+    uses_interchange = value.lower() in ['true', '1']
+
+    if uses_interchange:
+        unreal.SystemLibrary.execute_console_command(None, f'{INTERCHANGE_FBX_VARIABLE} False')
+    try:
+        yield
+    finally:
+        if uses_interchange:
+            unreal.SystemLibrary.execute_console_command(None, f'{INTERCHANGE_FBX_VARIABLE} {value}')
 
 
 class Unreal:
@@ -469,7 +494,10 @@ class Unreal:
         bp_factory = unreal.BlueprintFactory()
         bp_factory.set_editor_property("parent_class", unreal.Actor)
 
-        return Unreal.create_asset(blueprint_asset_path, None, bp_factory, False)
+        blueprint_asset = Unreal.create_asset(blueprint_asset_path, None, bp_factory)
+        if not blueprint_asset:
+            raise RuntimeError(f'Unreal could not create the blueprint "{blueprint_asset_path}"')
+        return blueprint_asset
 
     @staticmethod
     def create_blueprint_component(blueprint_asset, parent_handle, component_class, component_name='untitled_component'):
@@ -492,7 +520,7 @@ class Unreal:
         )
 
         if not fail_reason.is_empty():
-            raise Exception("ERROR from sub_object_subsystem.add_new_subobject: {fail_reason}")
+            raise RuntimeError(f"ERROR from sub_object_subsystem.add_new_subobject: {fail_reason}")
 
         # Need futher investigation to whether attach_subobject call is actually necessary
         subsystem.attach_subobject(parent_handle, sub_handle)
@@ -502,6 +530,16 @@ class Unreal:
         component = bp_subobject_library.get_object(bp_subobject_library.get_data(sub_handle))
 
         return component, sub_handle
+
+    @staticmethod
+    def get_groom_blueprint_path(mesh_asset_path):
+        """
+        Gets where the blueprint for the grooms of a mesh is created.
+
+        :param str mesh_asset_path: The unreal asset path to the mesh asset.
+        :return str: The unreal path to the blueprint asset.
+        """
+        return f'{mesh_asset_path}_BP'
 
     @staticmethod
     def create_blueprint_for_groom(groom_asset_path, mesh_asset_path, binding_asset_path):
@@ -517,10 +555,9 @@ class Unreal:
         groom_asset_name = groom_asset_path.split('/')[-1]
         mesh_asset_name = mesh_asset_path.split('/')[-1]
 
-        blueprint_asset_path = f'{mesh_asset_path}_BP'
-
-        # Todo figure out why create blueprint in None sometimes on linux
-        blueprint_asset = Unreal.create_blueprint_asset(blueprint_asset_path)
+        # the name is different when another blueprint already has it
+        blueprint_asset = Unreal.create_blueprint_asset(Unreal.get_groom_blueprint_path(mesh_asset_path))
+        blueprint_asset_path = blueprint_asset.get_path_name().split('.')[0]
         subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
         root_handles = subsystem.k2_gather_subobject_data_for_blueprint(context=blueprint_asset) or []
 
@@ -566,56 +603,66 @@ class Unreal:
 
         groom_asset_name = groom_asset_path.split('/')[-1]
 
-        references = list(asset_registry.get_referencers(mesh_asset_path, registry_options) or [])
+        references = [str(path) for path in asset_registry.get_referencers(mesh_asset_path, registry_options) or []]
+
+        # the registry only finds out later about a blueprint that was just created for another groom on the same mesh
+        blueprint_asset_path = Unreal.get_groom_blueprint_path(mesh_asset_path)
+        if blueprint_asset_path not in references and unreal.EditorAssetLibrary.does_asset_exist(blueprint_asset_path):
+            references.append(blueprint_asset_path)
+
         subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
         bp_subobject_library = unreal.SubobjectDataBlueprintFunctionLibrary
 
-        if references:
-            for reference_path in references:
-                if unreal.EditorAssetLibrary.find_asset_data(reference_path).asset_class_path.asset_name == 'Blueprint':
+        for reference_path in references:
+            if unreal.EditorAssetLibrary.find_asset_data(reference_path).asset_class_path.asset_name != 'Blueprint':
+                continue
 
-                    blueprint_asset = Unreal.get_asset(reference_path)
-                    subobject_data_handles = subsystem.k2_gather_subobject_data_for_blueprint(blueprint_asset)
+            blueprint_asset = Unreal.get_asset(reference_path)
+            subobject_data_handles = subsystem.k2_gather_subobject_data_for_blueprint(blueprint_asset)
 
-                    skeletal_mesh_component_handle = None
-                    groom_component = None
+            skeletal_mesh_component_handle = None
+            groom_component = None
 
-                    groom_asset = Unreal.get_asset(groom_asset_path)
-                    mesh_asset = Unreal.get_asset(mesh_asset_path)
-                    binding_asset = Unreal.get_asset(binding_asset_path)
+            groom_asset = Unreal.get_asset(groom_asset_path)
+            mesh_asset = Unreal.get_asset(mesh_asset_path)
+            binding_asset = Unreal.get_asset(binding_asset_path)
 
-                    for data_handle in subobject_data_handles:
-                        subobject = bp_subobject_library.get_object(bp_subobject_library.get_data(data_handle))
-                        if type(subobject) == unreal.SkeletalMeshComponent:
-                            if subobject.get_skeletal_mesh_asset() == mesh_asset:
-                                skeletal_mesh_component_handle = data_handle
-                        if type(subobject) == unreal.GroomComponent:
-                            if subobject.get_editor_property('groom_asset') == groom_asset:
-                                groom_component = subobject
+            for data_handle in subobject_data_handles:
+                subobject = bp_subobject_library.get_object(bp_subobject_library.get_data(data_handle))
+                if type(subobject) == unreal.SkeletalMeshComponent:
+                    if subobject.get_skeletal_mesh_asset() == mesh_asset:
+                        skeletal_mesh_component_handle = data_handle
+                if type(subobject) == unreal.GroomComponent:
+                    if subobject.get_editor_property('groom_asset') == groom_asset:
+                        groom_component = subobject
 
-                    if not groom_component:
-                        groom_component, groom_component_handle = Unreal.create_blueprint_component(
-                            blueprint_asset,
-                            skeletal_mesh_component_handle,
-                            unreal.GroomComponent,
-                            groom_asset_name
-                        )
+            if not skeletal_mesh_component_handle:
+                # the blueprint uses the mesh in some other way
+                continue
 
-                        # add binding asset and groom asset to groom component
-                        groom_component.set_groom_asset(groom_asset)
-                        groom_component.set_binding_asset(binding_asset)
-                        unreal.EditorAssetLibrary.save_loaded_asset(blueprint_asset)
+            if not groom_component:
+                groom_component, groom_component_handle = Unreal.create_blueprint_component(
+                    blueprint_asset,
+                    skeletal_mesh_component_handle,
+                    unreal.GroomComponent,
+                    groom_asset_name
+                )
 
-                    return str(reference_path)
-        # if there is no references to the surface mesh asset, create new blueprint
-        else:
-            blueprint_asset_path = Unreal.create_blueprint_for_groom(
-                groom_asset_path,
-                mesh_asset_path,
-                binding_asset_path
-            )
-            unreal.EditorAssetLibrary.save_loaded_asset(unreal.load_asset(blueprint_asset_path))
-            return blueprint_asset_path
+                # add binding asset and groom asset to groom component
+                groom_component.set_groom_asset(groom_asset)
+                groom_component.set_binding_asset(binding_asset)
+                unreal.EditorAssetLibrary.save_loaded_asset(blueprint_asset)
+
+            return reference_path
+
+        # if no blueprint uses the surface mesh asset, create a new one
+        blueprint_asset_path = Unreal.create_blueprint_for_groom(
+            groom_asset_path,
+            mesh_asset_path,
+            binding_asset_path
+        )
+        unreal.EditorAssetLibrary.save_loaded_asset(unreal.load_asset(blueprint_asset_path))
+        return blueprint_asset_path
 
     @staticmethod
     def get_assets_on_actor(actor, only_type=None):
@@ -688,7 +735,6 @@ class Unreal:
         actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
         for actor in Unreal.get_asset_actors_in_level():
             actor_subsystem.destroy_actor(actor)
-            break
 
     @staticmethod
     def delete_asset_actor_with_label(label):
@@ -872,11 +918,17 @@ class UnrealImportAsset(Unreal):
         )
 
     def run_import(self):
+        """
+        Runs the import task.
+
+        :return list[str]: The paths of the imported assets.
+        """
         # assign the options object to the import task and import the asset
         self._import_task.options = self._options
-        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([self._import_task])
+        with legacy_fbx_importer():
+            unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([self._import_task])
 
-        return list(self._import_task.get_editor_property('imported_object_paths'))
+        return [str(path) for path in self._import_task.get_editor_property('imported_object_paths')]
 
 
 class UnrealImportSequence(Unreal):
@@ -897,7 +949,7 @@ class UnrealImportSequence(Unreal):
         self._sequence = self.get_asset(asset_path)
         self._control_rig_settings = unreal.MovieSceneUserImportFBXControlRigSettings()
 
-        if start and end:
+        if start is not None and end is not None:
             self._control_rig_settings.start_time_range = int(start)
             self._control_rig_settings.end_time_range = int(end)
 
@@ -938,7 +990,7 @@ class UnrealImportSequence(Unreal):
         control_map.set_editor_property('control_channel', control_channel)
         control_map.set_editor_property('fbx_channel', fbx_channel)
         control_map.set_editor_property('negate', negate)
-        self._control_maps.append(control_map)
+        self._control_channel_mappings.append(control_map)
 
     def remove_level_sequence_keyframes(self):
         """
@@ -996,6 +1048,7 @@ class UnrealRemoteCalls:
             lod_count = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).get_lod_count(asset)
 
         return lod_count
+
     @staticmethod
     def get_asset_type(asset_path):
         """
@@ -1026,10 +1079,10 @@ class UnrealRemoteCalls:
         :param str asset_path: The path to the unreal asset.
         :return bool: Whether or not the asset exists.
         """
-        # TODO fix this when the unreal API is fixed where it queries the registry correctly
-        #  https://jira.it.epicgames.com/browse/UE-142234
-        # return unreal.EditorAssetLibrary.does_directory_exist(asset_path)
-        return True
+        # the content folders of the project and the engine are always there, even if they are still empty
+        if asset_path.strip('/') in ['Game', 'Engine']:
+            return True
+        return unreal.EditorAssetLibrary.does_directory_exist(asset_path)
 
     @staticmethod
     def get_static_mesh_collision_info(asset_path):
@@ -1068,16 +1121,29 @@ class UnrealRemoteCalls:
     @staticmethod
     def get_enabled_plugins():
         """
-        Checks to see if the current project has certain plugins enabled.
+        Gets the plugins that are enabled in the current project.
 
-        :returns: Returns a list of missing plugins if any.
+        :returns: Returns a list of plugin names.
         :rtype: list[str]
         """
+        # this also has the plugins that are enabled by default
+        plugin_library = getattr(unreal, 'PluginBlueprintLibrary', None)
+        if hasattr(plugin_library, 'get_enabled_plugin_names'):
+            return [str(name) for name in plugin_library.get_enabled_plugin_names()]
+
         uproject_path = unreal.Paths.get_project_file_path()
-        with open(uproject_path, 'r') as uproject:
+        with open(uproject_path, 'r', encoding='utf-8-sig') as uproject:
             project_data = json.load(uproject)
 
-        return [plugin.get('Name') for plugin in project_data.get('Plugins', {}) if plugin.get('Enabled')]
+        plugins = [plugin.get('Name') for plugin in project_data.get('Plugins', []) if plugin.get('Enabled')]
+        # these classes only exist when the plugin is loaded
+        for plugin_name, class_name in {
+            'HairStrands': 'GroomAsset',
+            'AlembicHairImporter': 'GroomImportOptions'
+        }.items():
+            if plugin_name not in plugins and hasattr(unreal, class_name):
+                plugins.append(plugin_name)
+        return plugins
 
     @staticmethod
     def get_project_settings_value(config_name, section_name, setting_name):
@@ -1090,25 +1156,17 @@ class UnrealRemoteCalls:
         :param str setting_name: The setting to query in the supplied section.
         :return: Value of the queried setting.
         """
-        uproject_path = unreal.Paths.get_project_file_path() 
-        config_path = os.path.join(os.path.dirname(uproject_path), 'Config',  f'{config_name}.ini') # type: ignore
+        uproject_path = unreal.Paths.get_project_file_path()
+        config_path = os.path.join(os.path.dirname(uproject_path), 'Config', f'{config_name}.ini')
         if not os.path.exists(config_path):
             return None
 
         from configparser import ConfigParser
-        # setting strict to False to bypass duplicate keys in the config file
-        parser = ConfigParser(strict=False)
-        parser.read(config_path)
+        # Unreal allows duplicate keys, keys without a value, and percent signs in its config files
+        parser = ConfigParser(strict=False, allow_no_value=True, interpolation=None)
+        parser.read(config_path, encoding='utf-8-sig')
 
         return parser.get(section_name, setting_name, fallback=None)
-    
-    @staticmethod
-    def is_using_legacy_fbx_importer():
-        if float(unreal.SystemLibrary.get_engine_version().split('-')[0].rsplit('.',1)[0]) >= 5.5:
-            value = unreal.SystemLibrary.get_console_variable_string_value(r'Interchange.FeatureFlags.Import.FBX')
-            return value.lower() in ['false', '0']
-        else:
-            return True
 
     @staticmethod
     def has_socket(asset_path, socket_name):
@@ -1231,7 +1289,8 @@ class UnrealRemoteCalls:
         :return bool: Whether the asset was deleted.
         """
         if unreal.EditorAssetLibrary.does_asset_exist(asset_path):
-            unreal.EditorAssetLibrary.delete_asset(asset_path)
+            return unreal.EditorAssetLibrary.delete_asset(asset_path)
+        return False
 
     @staticmethod
     def delete_directory(directory_path):
@@ -1242,7 +1301,8 @@ class UnrealRemoteCalls:
         :return bool: Whether the directory was deleted.
         """
         if unreal.EditorAssetLibrary.does_directory_exist(directory_path):
-            unreal.EditorAssetLibrary.delete_directory(directory_path)
+            return unreal.EditorAssetLibrary.delete_directory(directory_path)
+        return False
 
     @staticmethod
     def import_asset(file_path, asset_data, property_data):
@@ -1326,7 +1386,7 @@ class UnrealRemoteCalls:
             file_path=file_path,
             track_name=track_name,
             start=start,
-            end=start
+            end=end
         )
         # run the import task
         unreal_import_sequence.run_import()
@@ -1342,7 +1402,8 @@ class UnrealRemoteCalls:
         """
         skeletal_mesh = Unreal.get_asset(asset_path)
         skeletal_mesh_subsystem = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
-        result = skeletal_mesh_subsystem.import_lod(skeletal_mesh, index, file_path)
+        with legacy_fbx_importer():
+            result = skeletal_mesh_subsystem.import_lod(skeletal_mesh, index, file_path)
         if result == -1:
             raise RuntimeError(f"{file_path} import failed!")
 
@@ -1357,7 +1418,8 @@ class UnrealRemoteCalls:
         """
         static_mesh = Unreal.get_asset(asset_path)
         static_mesh_subsystem = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-        result = static_mesh_subsystem.import_lod(static_mesh, index, file_path)
+        with legacy_fbx_importer():
+            result = static_mesh_subsystem.import_lod(static_mesh, index, file_path)
         if result == -1:
             raise RuntimeError(f"{file_path} import failed!")
 
@@ -1409,11 +1471,13 @@ class UnrealRemoteCalls:
         skeletal_mesh_subsystem = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
         lod_count = skeletal_mesh_subsystem.get_lod_count(skeletal_mesh)
         if lod_count > 1:
-            skeletal_mesh.remove_lo_ds(list(range(1, lod_count)))
+            # the function was renamed in newer Unreal versions
+            remove_lods = getattr(skeletal_mesh_subsystem, 'remove_lods', None) or skeletal_mesh_subsystem.remove_lo_ds
+            remove_lods(skeletal_mesh, list(range(1, lod_count)))
 
         lod_settings_path = property_data.get('unreal_skeletal_mesh_lod_settings_path', {}).get('value', '')
         if lod_settings_path:
-            data_asset = Unreal.get_asset(asset_path)
+            data_asset = Unreal.get_asset(lod_settings_path)
             skeletal_mesh.lod_settings = data_asset
             skeletal_mesh_subsystem.regenerate_lod(skeletal_mesh, new_lod_count=lod_count)
 

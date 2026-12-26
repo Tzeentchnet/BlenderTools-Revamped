@@ -17,12 +17,15 @@ flowchart TD
 
 | Area | Primary code | Role |
 | --- | --- | --- |
-| Properties | `src/addons/ue2rigify/properties.py` | Stores selected rigs, modes, template paths, bake options, and saved node/link data. |
+| Properties | `src/addons/ue2rigify/properties.py` | Stores the source rig, template, mode, bake options, and the state to restore. |
 | Operators | `src/addons/ue2rigify/operators.py` | Exposes conversion, baking, template save/load, node creation, and mode switching commands. |
-| Templates | `src/addons/ue2rigify/core/templates.py` | Copies, loads, exports, imports, and lists rig templates. |
-| Scene state | `src/addons/ue2rigify/core/scene.py` | Switches modes, updates rig constraints, tracks keyframes, and coordinates scene changes. |
+| Templates | `src/addons/ue2rigify/core/templates.py` | Lists, loads, saves, exports, and imports rig templates. |
+| Modes | `src/addons/ue2rigify/core/modes.py` | Checks if a mode is possible, cleans up the last one, and sets up the new one. |
+| Constraints | `src/addons/ue2rigify/core/constraints.py` | Links the bones of two rigs, taking the difference between their rest poses into account. |
+| Baking | `src/addons/ue2rigify/core/baking.py` | Copies animation from one rig to the other. |
+| Viewport | `src/addons/ue2rigify/core/viewport.py` | Changes how the rigs are shown, and restores the settings of the user. |
 | Nodes | `src/addons/ue2rigify/core/nodes.py` | Creates node trees, sockets, links, and visual mapping helpers. |
-| UI | `src/addons/ue2rigify/ui` | Provides 3D View, Node Editor, exporter, and add-on preference panels. |
+| UI | `src/addons/ue2rigify/ui` | Provides 3D View, Node Editor, and add-on preference panels. |
 
 ## Modes
 
@@ -36,13 +39,13 @@ UE to Rigify works through a set of rig states. Each mode changes which rigs, co
 | `SOURCE_TO_DEFORM` | Map source bones into deform bones used by the control rig. |
 | `CONTROL` | Animate and bake from the generated control rig. |
 
-!!! note "Mode-aware nodes"
+!!! note "Changing modes"
 
-    Node socket inputs and outputs are generated from the active mode, so node behavior should be reviewed alongside mode switching in `core/scene.py`.
+    Going to another mode always goes through the source mode, which removes the generated rigs and restores the scene. What has to be restored is saved in the scene as JSON. So it also works after the file was saved and opened again, and with undo.
 
 ## Template System
 
-Templates are stored by Blender generation under `src/addons/ue2rigify/resources/rig_templates`. Each template can include a `metarig.py`, source-to-deform node data, FK-to-source node data, link data, and control metadata.
+The shipped templates are in `src/addons/ue2rigify/resources/rig_templates`, and work in Blender 5.0 and newer. Each template can include a `metarig.py`, source-to-deform node data, FK-to-source node data, link data, and control metadata.
 
 === "Packaged templates"
 
@@ -50,25 +53,19 @@ Templates are stored by Blender generation under `src/addons/ue2rigify/resources
 
 === "User templates"
 
-    Users can save, export, import, and remove templates through operators and add-on preferences. Saved JSON data keeps node and link mappings portable.
+    Users can save, export, import, and remove templates through operators and add-on preferences. A saved change to a shipped template becomes a copy in the folder of the user, which is used instead of the original.
 
 ## Node Mapping
 
-The node editor is the visual representation of rig relationships. Node data is generated from selected bones and saved as JSON, while links describe how transforms should move between source, deform, FK, and control structures.
+The node editor shows how the rigs are linked. Every socket stands for a bone, and every link becomes a constraint. Changes are applied a moment later by a timer, because Blender doesn't allow changes to the scene while it updates a node tree.
 
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as Node UI
     participant Nodes as core/nodes.py
-    participant Scene as core/scene.py
-    participant Rig as Rig objects
-    User->>UI: create or link selected bones
-    UI->>Nodes: build nodes and sockets
-    Nodes->>Scene: update mapping state
-    Scene->>Rig: apply constraints or keyframes
+    participant Templates as core/templates.py
+    participant Constraints as core/constraints.py
+    User->>Nodes: change nodes or links
+    Nodes->>Templates: save nodes and links
+    Nodes->>Constraints: apply the links to the rigs
 ```
-
-## Blender 5.x Compatibility Areas
-
-The main Blender 5.x review areas are Rigify template compatibility, bone collections, custom bone shape scale APIs, action and NLA behavior, constraints, and node tree behavior. Track compatibility decisions and verification results in the [upgrade plan](ue57-blender5-upgrade-plan.md).

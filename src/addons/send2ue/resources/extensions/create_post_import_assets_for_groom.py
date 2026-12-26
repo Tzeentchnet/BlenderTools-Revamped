@@ -23,7 +23,7 @@ class CreatePostImportAssetsForGroom(ExtensionBase):
         name="Blueprint asset with groom component",
         default=False,
         description=(
-            'This creates a blueprint asset with groom components from the imported groom assets parented under'
+            'This creates a blueprint asset with groom components from the imported groom assets parented under '
             'their associated skeletal mesh from the same import.'
         )
     )
@@ -38,7 +38,7 @@ class CreatePostImportAssetsForGroom(ExtensionBase):
         if self.blueprint_with_groom:
             if not self.binding_asset:
                 utilities.report_error(
-                    f'Cannot create blueprint asset with groom if not creating binding asset!'
+                    'Cannot create blueprint asset with groom if not creating binding asset!'
                 )
                 return False
         return True
@@ -57,7 +57,7 @@ class CreatePostImportAssetsForGroom(ExtensionBase):
                 mesh_asset_data = utilities.get_related_mesh_asset_data_from_groom_asset_data(asset_data)
                 groom_asset_path = asset_data.get('asset_path', '')
                 mesh_asset_path = mesh_asset_data.get('asset_path', '')
-                UnrealRemoteCalls = make_remote(UnrealCalls)               
+                UnrealRemoteCalls = make_remote(UnrealCalls)
 
                 if not UnrealRemoteCalls.asset_exists(groom_asset_path):
                     return

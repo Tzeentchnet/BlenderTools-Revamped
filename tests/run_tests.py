@@ -15,8 +15,8 @@ from utils.container_test_manager import ContainerTestManager
 
 BLENDER_ADDONS = os.environ.get('BLENDER_ADDONS', 'send2ue,ue2rigify')
 
-BLENDER_VERSION = os.environ.get('BLENDER_VERSION', '5.0')
-UNREAL_VERSION = os.environ.get('UNREAL_VERSION', '5.7')
+BLENDER_VERSION = os.environ.get('BLENDER_VERSION', '5.2')
+UNREAL_VERSION = os.environ.get('UNREAL_VERSION', '5.8')
 BLENDER_IMAGE_REPOSITORY = os.environ.get('BLENDER_IMAGE_REPOSITORY', 'ghcr.io/poly-hammer')
 BLENDER_IMAGE_TAG = os.environ.get('BLENDER_IMAGE_TAG', f'blender-linux:{BLENDER_VERSION}')
 UNREAL_IMAGE_REPOSITORY = os.environ.get('UNREAL_IMAGE_REPOSITORY', 'ghcr.io/poly-hammer')

@@ -1,162 +1,104 @@
+"""
+Launches Blender or Unreal for development, with the add-ons straight from the source code:
+
+    python scripts/launch.py blender 5.3 [--debug]
+    python scripts/launch.py unreal 5.8 [--debug]
+
+Set `BLENDER_EXE_PATH` or `UNREAL_EXE_PATH`, for example in a `.env` file in the root of the repository, if they are
+not installed in the default location.
+"""
+import argparse
 import os
-import sys
 import subprocess
+import sys
 from pathlib import Path
-from dotenv import load_dotenv
+
+REPO_FOLDER = Path(__file__).resolve().parent.parent
+RESOURCES_FOLDER = REPO_FOLDER / 'scripts' / 'resources'
+UNREAL_PROJECT = REPO_FOLDER / 'tests' / 'test_files' / 'unreal_projects' / 'test01' / 'test01.uproject'
 
 
-REPO_ROOT = Path(__file__).parent.parent
-
-ENV_FILE = REPO_ROOT / '.env'
-if ENV_FILE.exists():
-    load_dotenv(ENV_FILE)
-
-PYTHON_3_11_VIRTUAL_ENV = REPO_ROOT / '.venv'
-PYTHON_3_10_VIRTUAL_ENV = REPO_ROOT / '.py3.10-venv'
-PYTHON_3_9_VIRTUAL_ENV = REPO_ROOT / '.py3.9-venv'
-
-BLENDER_STARTUP_SCRIPT = Path(__file__).parent / 'resources' / 'blender' / 'startup.py'
-UNREAL_STARTUP_SCRIPT = Path(__file__).parent / 'resources' / 'unreal' / 'init_unreal.py'
-
-SCRIPTS_FOLDER = REPO_ROOT / 'scripts'
+def get_python_version(app, version):
+    """
+    Gets the version of Python that is inside the application. Only packages for the same version work in it.
+    """
+    if app == 'blender' and tuple(map(int, version.split('.'))) >= (5, 1):
+        return '3.13'
+    return '3.11'
 
 
-UNREAL_PROJECT = os.environ.get('UNREAL_PROJECT_PATH') or REPO_ROOT / 'tests' / 'test_files' / 'unreal_projects' / 'test01' / 'test01.uproject'
-
-
-def shell(command: str, **kwargs):
-    process = subprocess.Popen(
-        command,
-        shell=True,
-        universal_newlines=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        **kwargs
+def get_site_packages(app, version):
+    """
+    Gets the folder with the Python packages that are needed for debugging.
+    """
+    python_version = get_python_version(app, version)
+    folder = REPO_FOLDER / f'.py{python_version}-venv'
+    for site_packages in (
+        folder / 'Lib' / 'site-packages',
+        folder / 'lib' / f'python{python_version}' / 'site-packages'
+    ):
+        if site_packages.exists():
+            return site_packages
+    sys.exit(
+        f'Debugging {app} {version} needs "debugpy" for Python {python_version}. Install it like this:\n'
+        f'    <path to python {python_version}> -m venv "{folder}"\n'
+        f'    "{folder / ("Scripts" if os.name == "nt" else "bin") / "python"}" -m pip install debugpy'
     )
 
-    output = []
-    for line in iter(process.stdout.readline, ""): # type: ignore
-        output += [line.rstrip()]
-        sys.stdout.write(line)
 
-    process.wait()
+def get_executable(app, version):
+    """
+    Gets the path of the application.
+    """
+    variable = f'{app.upper()}_EXE_PATH'
+    if os.environ.get(variable):
+        path = Path(os.environ[variable])
+    elif sys.platform == 'win32' and app == 'blender':
+        path = Path(rf'C:\Program Files\Blender Foundation\Blender {version}\blender.exe')
+    elif sys.platform == 'win32':
+        path = Path(rf'C:\Program Files\Epic Games\UE_{version}\Engine\Binaries\Win64\UnrealEditor.exe')
+    else:
+        sys.exit(f'Set the environment variable {variable} to the path of {app}.')
 
-    if process.returncode != 0:
-        raise OSError("\n".join(output))
-    
-def validate_venv(venv_path: Path) -> bool:
-    if not venv_path.exists():
-        print(f'Virtual environment not found here: "{venv_path}"')
-        python_version = venv_path.name.split('-')[0].strip('.')
-        if python_version == 'venv':
-            python_version = '3.11'
-
-        print('This can be fixed by running the following command at the root of the repo to  create a virtual environment with the correct python version:')
-        print(f"C:/some/path/{python_version}/python.exe -m venv {venv_path}")
-        return False
-
-    return True
+    if not path.exists():
+        sys.exit(f'There is no {app} at "{path}". Set the environment variable {variable} to its path.')
+    return path
 
 
-def validate_exe(exe_path: Path) -> bool:
-    if not exe_path.exists():
-        app_name = exe_path.name.split('.')[0].lower()
-        if app_name != 'blender':   
-            app_name = 'unreal'
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('app', choices=['blender', 'unreal'])
+    parser.add_argument('version', help='For example 5.3')
+    parser.add_argument('--debug', nargs='?', const='yes', default='no', choices=['yes', 'no'])
+    options = parser.parse_args()
 
-        print(f'The {app_name} executable was not found here: "{exe_path}"')
-        print('Are you sure you have the correct path to the executable? Is it installed?')
-        print(f"Try setting the environment variable '{app_name.upper()}_EXE_PATH' to the correct path if you know where {app_name} is.")
-        return False
-    return True
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(REPO_FOLDER / '.env')
+    except ImportError:
+        pass
 
+    python_paths = []
+    if options.debug == 'yes':
+        python_paths.append(str(get_site_packages(options.app, options.version)))
 
-def launch_blender(version: str, debug: str):
-    virtual_env = PYTHON_3_11_VIRTUAL_ENV
-    if version in ['3.6', '4.0']:
-        virtual_env = PYTHON_3_10_VIRTUAL_ENV
+    environment = {**os.environ, 'PYTHONUNBUFFERED': '1'}
+    executable = get_executable(options.app, options.version)
+    if options.app == 'blender':
+        python_paths.append(str(REPO_FOLDER / 'scripts'))
+        environment['BLENDER_DEBUGGING_ON'] = options.debug
+        environment['PYTHONPATH'] = os.pathsep.join(python_paths)
+        command = [executable, '--python-use-system-env', '--python', RESOURCES_FOLDER / 'blender' / 'startup.py']
+    else:
+        # Unreal runs the init_unreal.py in each of these folders when it starts
+        python_paths.append(str(RESOURCES_FOLDER / 'unreal'))
+        environment['UNREAL_DEBUGGING_ON'] = options.debug
+        environment['UE_PYTHONPATH'] = os.pathsep.join(python_paths)
+        project = os.environ.get('UNREAL_PROJECT_PATH') or UNREAL_PROJECT
+        command = [executable, project, '-stdout', '-nopause', '-forcelogflush', '-verbose']
 
-    if not validate_venv(virtual_env):
-        return
-
-    site_packages = virtual_env / 'Lib' / 'site-packages'
-
-    exe_path = os.environ.get('BLENDER_EXE_PATH')
-    if not exe_path:
-        if sys.platform == 'win32':
-            exe_path = rf"C:\Program Files\Blender Foundation\Blender {version}\blender.exe"
-        else:
-            exe_path = None
-
-    if not validate_exe(Path(exe_path)):
-        return
-
-    if exe_path:
-        command = f'"{exe_path}" --python-use-system-env --python "{BLENDER_STARTUP_SCRIPT}"'
-        shell(
-            command, 
-            env={
-                **os.environ.copy(), 
-                'PYTHONUNBUFFERED': '1',
-                'BLENDER_APP_VERSION': version,
-                'BLENDER_DEBUGGING_ON': debug,
-                'PYTHONPATH': ';'.join([
-                    str(site_packages),
-                    str(SCRIPTS_FOLDER)
-                ])
-            }
-        )
+    sys.exit(subprocess.run([str(part) for part in command], env=environment).returncode)
 
 
-def launch_unreal(version: str, debug: str):
-    virtual_env = PYTHON_3_11_VIRTUAL_ENV
-    if version in ['5.3']:
-        virtual_env = PYTHON_3_9_VIRTUAL_ENV
-
-    if not validate_venv(virtual_env):
-        return
-
-    exe_path = os.environ.get('UNREAL_EXE_PATH')
-    if not exe_path:
-        if sys.platform == 'win32':
-            exe_path = rf'C:\Program Files\Epic Games\UE_{app_version}\Engine\Binaries\Win64\UnrealEditor.exe'
-        else:
-            exe_path = None
-
-    site_packages = virtual_env / 'Lib' / 'site-packages'
-
-    if not validate_exe(Path(exe_path)):
-        return
-
-    if exe_path:
-        command = f'"{exe_path}" "{UNREAL_PROJECT}" -stdout -nopause -forcelogflush -verbose'
-        shell(
-            command, 
-            env={
-                **os.environ.copy(),
-                'PYTHONUNBUFFERED': '1',
-                'UNREAL_APP_VERSION': version,
-                'UNREAL_DEBUGGING_ON': debug,
-                'UE_PYTHONPATH': ';'.join([
-                    str(site_packages.absolute()), 
-                    str(UNREAL_STARTUP_SCRIPT.parent.absolute()),
-                ])
-            }
-        )
-
-if __name__ == "__main__":
-    app_name = sys.argv[1]
-    app_version = sys.argv[2]
-    debug_on = sys.argv[3]
-
-    if app_name == 'blender':
-        launch_blender(
-            version=app_version,
-            debug=debug_on
-        )
-
-    if app_name == 'unreal':
-        launch_unreal(
-            version=app_version,
-            debug=debug_on
-        )
+if __name__ == '__main__':
+    main()

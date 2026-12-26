@@ -1,19 +1,62 @@
 # Testing
-Testing can be done locally with your open Blender and Unreal Editor instances or with [Docker](https://docs.docker.com/get-docker/) containers. First install the base requirements.
+
+There are three groups of tests. Start with the first one, since it is the fastest.
+
+| Group | Needs | Takes about |
+| --- | --- | --- |
+| [Python](#python) | Python 3.11 or newer | 10 seconds |
+| [Blender](#blender) | Blender 5.0 or newer | 1 minute for each add-on |
+| [Blender and Unreal](#blender-and-unreal) | Blender, and Unreal 5.7 or newer | 5 to 10 minutes |
+
+The first two run on GitHub for every pull request, with Blender 5.0, 5.1, 5.2 and 5.3.
+
+## Python
+
+These test the packages, the settings, and the connection between Blender and Unreal, without either of them.
 
 ```shell
-pip install -r requirements.txt
+python -m unittest discover --start-directory tests --pattern "test_addon_manifests.py"
+python -m unittest discover --start-directory tests --pattern "test_send2ue_utilities.py"
+python -m unittest discover --start-directory tests --pattern "test_unreal_api_audit.py"
+python -m unittest discover --start-directory tests/unit
 ```
 
-For the current Blender 5 and Unreal Engine 5.7 validation state, check the
-[baseline failure register](../architecture/ue57-blender5-upgrade-plan.md#baseline-failure-register-2026-05-17) and
-[verification checklist](../architecture/ue57-blender5-upgrade-plan.md#verification-checklist) before treating a failed integration run as a new regression.
+## Blender
 
-## Testing Against Open App Instances
+These test everything in UE to Rigify, and the part of Send to Unreal that writes files.
+
+```shell
+blender --background --factory-startup --python-exit-code 1 --python tests/blender/run.py -- --addon ue2rigify
+blender --background --factory-startup --python-exit-code 1 --python tests/blender/run.py -- --addon send2ue
+```
+
+Add names to only run some of the tests, for example `test_ue2rigify.TestBaking`. With `--installed`, the tests use the extensions that are installed in Blender instead of the source code.
+
+## Blender and Unreal
+
+This starts Blender and Unreal in the background, runs the integration tests of Send to Unreal, and closes them again:
+
+```shell
+python tests/run_local.py --blender path/to/blender --unreal path/to/UnrealEditor-Cmd
+```
+
+It uses its own copy of the test files, settings, temporary folder and ports. So a Blender or Unreal that is already open isn't touched.
+
+| Option | Use |
+| --- | --- |
+| `test_send2ue_cubes.TestSend2UeCubes` | Names of tests to run. The default is all of them. |
+| `--jobs 2` | Runs several pairs of Blender and Unreal at once. Each pair needs about 4 GB of memory. |
+| `--cache folder` | Keeps the derived data of Unreal, so that it starts faster the next time. |
+| `--output folder` | Keeps the logs of Blender, Unreal, and the tests. |
+
+The integration tests can also run in open applications or in containers.
+
+### Testing Against Open App Instances
 1. Open the Blender version targeted by the branch.
 1. Open your Unreal Project in the Unreal Engine version targeted by the branch and make sure `remote execution` is enabled.
 1. Install the addons.
 1. Start the RPC server `Pipeline > Utilities > Start RPC Servers`.
+1. Install the requirements with `pip install -r requirements.txt`.
 
 ```shell
 cd ./tests
@@ -21,8 +64,8 @@ python run_tests.py
 ```
 Testing should begin.
 
-## Testing Against Docker Containers
-The CI/CD system tests against the docker images. The containers are Linux. By default, the test runner uses the `ghcr.io/poly-hammer` image repository and builds image tags from `BLENDER_VERSION` and `UNREAL_VERSION`.
+### Testing Against Docker Containers
+The containers are Linux. The images of Poly Hammer need a login, so the workflow for them only runs when it is started by hand with the `integration` option. By default, the test runner uses the `ghcr.io/poly-hammer` image repository and builds image tags from `BLENDER_VERSION` and `UNREAL_VERSION`.
 
 !!! tip "Windows users"
 
@@ -40,8 +83,8 @@ pip install -r requirements-container.txt
 set GITHUB_USERNAME=your-github-user
 set GITHUB_TOKEN=your-personal-access-token
 set DOCKER_ENVIRONMENT=yes
-set BLENDER_VERSION=5.0
-set UNREAL_VERSION=5.7
+set BLENDER_VERSION=5.2
+set UNREAL_VERSION=5.8
 cd ./tests
 python run_tests.py
 ```
@@ -52,7 +95,7 @@ Testing should begin.
    If you don't have the Docker images already pulled this can take a while to pull the images.
 
 
-## View Test Results
+### View Test Results
 The tests will run for a while and when they finish you should receive output like this indicating there were no failures.
 ```text
 ----------------------------------------------------------------------
@@ -63,7 +106,7 @@ OK (skipped=30)
 Generating XML reports...
 ```
 
-### XUnit Files
+#### XUnit Files
 The test runner will also output the results as xunit files to the `./tests/results` folder.
 
 A handy cli tool for viewing xml unittest results is [xunit-viewer](https://www.npmjs.com/package/xunit-viewer).
@@ -74,7 +117,7 @@ xunit-viewer -r ./results
 A `index.html` should now be available to view in the `tests` folder.
 
 
-## Environment Variables
+### Environment Variables
 The `run_tests.py` script can be customized with environment variables. You probably won't ever need to modify these
 from their defaults, however, since there are so many unit tests, targeting specific files with the `EXCLUSIVE_TEST_FILES` or
 specific cases with `EXCLUSIVE_TESTS` can be beneficial.
@@ -87,8 +130,8 @@ specific cases with `EXCLUSIVE_TESTS` can be beneficial.
 | `EXCLUSIVE_TESTS` | Whether to run tests exclusively on this list of test names. Comma seperated list.                                                                                                                                                                                                                                             | Runs all tests cases by default                                           |
 | `REMOVE_CONTAINERS` | Whether to shutdown and remove the containers after testing. Testing will be faster if the containers don't have to restart                                                                                                                                                                                                    | `True` by default. Leave blank if you want the containers to keep running |
 | `BLENDER_ADDONS` | A comma seperated list of the addons to test                                                                                                                                                                                                                                                                                   | `send2ue,ue2rigify`                                                       |
-| `BLENDER_VERSION` | The Blender version under test. Container tags default to this version unless `BLENDER_IMAGE_TAG` is set.                                                                                                                                                                                                                       | `5.0`                                                                     |
-| `UNREAL_VERSION` | The Unreal Engine version under test. Container tags default to this version unless `UNREAL_IMAGE_TAG` is set.                                                                                                                                                                                                                  | `5.7`                                                                     |
+| `BLENDER_VERSION` | The Blender version under test. Container tags default to this version unless `BLENDER_IMAGE_TAG` is set.                                                                                                                                                                                                                       | `5.2`                                                                     |
+| `UNREAL_VERSION` | The Unreal Engine version under test. Container tags default to this version unless `UNREAL_IMAGE_TAG` is set.                                                                                                                                                                                                                  | `5.8`                                                                     |
 | `BLENDER_IMAGE_REPOSITORY` | The Blender container image repository.                                                                                                                                                                                                                                                                                  | `ghcr.io/poly-hammer`                                                     |
 | `BLENDER_IMAGE_TAG` | The Blender container image tag.                                                                                                                                                                                                                                                                                               | `blender-linux:<BLENDER_VERSION>`                                         |
 | `UNREAL_IMAGE_REPOSITORY` | The Unreal container image repository.                                                                                                                                                                                                                                                                                    | `ghcr.io/poly-hammer`                                                     |

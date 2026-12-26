@@ -367,11 +367,11 @@ class ContainerTestManager:
             if folder and repository and tag:
                 if refresh:
                     if os.path.exists(self.test_files_folder):
-                        self.logger.debug(f'Removing already cached test files...')
+                        self.logger.debug('Removing already cached test files...')
                         shutil.rmtree(self.test_files_folder)
 
                 elif os.path.exists(self.test_files_folder):
-                    self.logger.debug(f'Test files already cached.')
+                    self.logger.debug('Test files already cached.')
                     return None
 
                 if self.test_files_images:
