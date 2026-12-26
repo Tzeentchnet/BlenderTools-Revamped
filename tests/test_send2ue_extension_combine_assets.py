@@ -194,29 +194,6 @@ class TestSend2UeExtensionCombineAssetsMannequins(
     TestSend2UeMannequins,
     TestSend2UeExtensionCombineAssetsBase
 ):
-    def test_extension(self):
-        """
-        Checks that the combine groom assets extension loaded properly.
-        """
-        self.run_extension_tests({
-            'default': {
-                'combine_assets': {
-                    'properties': {
-                        'combine': 'off'
-                    },
-                    'tasks': [
-                        'pre_operation',
-                        'filter_objects',
-                        'pre_mesh_export',
-                        'pre_groom_export'
-                    ],
-                    'draws': [
-                        'draw_export'
-                    ]
-                }
-            }
-        })
-
     def test_combine_assets_option(self):
         """
         Runs several test cases with the combine assets extension on the mannequin meshes.

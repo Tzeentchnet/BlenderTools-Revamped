@@ -19,38 +19,6 @@ class TestSend2UeExtensionAffixesCubes(SkipSend2UeTests, TestSend2UeCubes, BaseS
         super().setUp()
         setUp(self)
 
-    def test_extension(self):
-        """
-        Checks that the affix extension loaded properly.
-        """
-        self.run_extension_tests({
-            'default': {
-                'affixes': {
-                    'properties': {
-                        'auto_add_asset_name_affixes': True,
-                        'auto_remove_asset_name_affixes': False,
-                        'static_mesh_name_affix': 'SM_',
-                        'material_name_affix': 'M_',
-                        'texture_name_affix': 'T_',
-                        'skeletal_mesh_name_affix': 'SK_',
-                        'animation_sequence_name_affix': 'Anim_',
-                    },
-                    'tasks': [
-                        'post_operation',
-                        'pre_operation',
-                        'pre_validations'
-                    ],
-                    'utility_operators': [
-                        'extensions_affixes_addassetaffixes',
-                        'extensions_affixes_removeassetaffixes'
-                    ],
-                    'draws': [
-                        'draw_export'
-                    ]
-                }
-            }
-        })
-
     def test_default_send_to_unreal(self):
         """
         Sends a cube mesh with default settings.

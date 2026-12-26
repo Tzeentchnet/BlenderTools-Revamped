@@ -141,30 +141,6 @@ class TestSend2UeExtensionInstanceAssetsCubes(
             location_offset=[1.0, 1.0, 1.0]
         )
 
-    def test_extension(self):
-        """
-        Checks that the instance assets extension loaded properly.
-        """
-        self.run_extension_tests({
-            'default': {
-                'instance_assets': {
-                    'properties': {
-                        'place_in_active_level': False,
-                        'use_mesh_instances': False,
-                    },
-                    'tasks': [
-                        'pre_operation',
-                        'post_operation',
-                        'pre_mesh_export',
-                        'post_import'
-                    ],
-                    'draws': [
-                        'draw_import'
-                    ]
-                }
-            }
-        })
-
 
 class TestSend2UeExtensionInstanceAssetsMannequins(
     TestSend2UeExtensionInstanceAssetsBase,

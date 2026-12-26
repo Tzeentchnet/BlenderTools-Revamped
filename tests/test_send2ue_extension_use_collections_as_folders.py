@@ -65,7 +65,8 @@ class TestSend2UeExtensionCollectionsAsFoldersCubes(
             'send2ue',
             'extensions.use_collections_as_folders.use_collections_as_folders',
             True)
-        super().test_lods(self)
+        # `super()` is the class that skips the tests
+        TestSend2UeCubes.test_lods(self)
 
     def test_use_collections_as_folders_option(self):
         """
@@ -78,26 +79,6 @@ class TestSend2UeExtensionCollectionsAsFoldersCubes(
                     'grooms': []
                 }
             })
-
-    def test_extension(self):
-        """
-        Checks that the use collections as folders extension loaded properly.
-        """
-        self.run_extension_tests({
-            'default': {
-                'use_collections_as_folders': {
-                    'properties': {
-                        'use_collections_as_folders': False,
-                    },
-                    'tasks': [
-                        'pre_import'
-                    ],
-                    'draws': [
-                        'draw_paths'
-                    ]
-                }
-            }
-        })
 
 
 class TestSend2UeExtensionCollectionsAsFoldersMannequins(

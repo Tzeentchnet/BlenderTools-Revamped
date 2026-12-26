@@ -2,7 +2,6 @@
     "files.eol": "\n",
     "python.terminal.activateEnvironment": true,
     "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
-    "python.envFile": "${workspaceFolder}/.vscode/python.env",
     "python.analysis.typeCheckingMode": "basic",
     "python.testing.unittestEnabled": true,
     "python.testing.unittestArgs": ["--start-directory", "tests/unit"],

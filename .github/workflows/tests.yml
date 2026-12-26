@@ -36,10 +36,6 @@ jobs:
         run: python -m unittest discover --start-directory tests --pattern "test_addon_manifests.py"
       - name: Documentation
         run: python -m unittest discover --start-directory tests --pattern "test_documentation.py"
-      - name: Utilities
-        run: python -m unittest discover --start-directory tests --pattern "test_send2ue_utilities.py"
-      - name: Unreal API audit
-        run: python -m unittest discover --start-directory tests --pattern "test_unreal_api_audit.py"
       - name: Connection with Unreal
         run: python -m unittest discover --start-directory tests/unit
 

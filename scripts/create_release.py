@@ -13,8 +13,9 @@ import json
 import logging
 import os
 import subprocess
-import sys
 from pathlib import Path
+
+from addon_packager import AddonPackager
 
 REPO_FOLDER = Path(__file__).resolve().parent.parent
 ADDONS_FOLDER = REPO_FOLDER / 'src' / 'addons'
@@ -22,9 +23,6 @@ RELEASE_FOLDER = REPO_FOLDER / 'release'
 BLENDER_ADDONS = [
     name.strip() for name in os.environ.get('BLENDER_ADDONS', 'send2ue,ue2rigify').split(',') if name.strip()
 ]
-
-sys.path.append(str(REPO_FOLDER / 'tests'))
-from utils.addon_packager import AddonPackager  # noqa: E402
 
 logger = logging.getLogger(__name__)
 

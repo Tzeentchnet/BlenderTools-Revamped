@@ -8,9 +8,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ADDONS_ROOT = REPO_ROOT / 'src' / 'addons'
-sys.path.append(str(REPO_ROOT / 'tests'))
+sys.path.append(str(REPO_ROOT / 'scripts'))
 
-from utils.addon_packager import AddonPackager  # noqa: E402
+from addon_packager import AddonPackager  # noqa: E402
 
 ADDONS = {
     'send2ue': {

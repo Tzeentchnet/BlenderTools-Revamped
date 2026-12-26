@@ -56,7 +56,7 @@ UNREAL_PROJECT_PATH=D:/MyProject/MyProject.uproject
 
 ## Visual Studio Code
 
-1. Choose `Profiles: Import Profile...` in the command palette, and select `scripts/resources/profiles/dev.code-profile`.
+1. Install the extensions that VS Code recommends when you open the folder.
 2. Press `Ctrl+Shift+B` to launch Blender or Unreal, and choose the version.
 
 To debug, choose `yes` when it asks for it. The application then waits until you start `Python Debugger: Attach Blender` or `Python Debugger: Attach Unreal` in the `Run and Debug` view. This needs `debugpy` for the version of Python that is inside the application: 3.13 for Blender 5.1 and newer, and 3.11 for Blender 5.0 and Unreal. `scripts/launch.py` shows how to install it when it is missing.

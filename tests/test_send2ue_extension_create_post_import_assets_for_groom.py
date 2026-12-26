@@ -62,28 +62,6 @@ class TestSend2UeExtensionCreatePostImportAssetsForGroomMannequins(
     TestSend2UeMannequins,
     TestSend2UeExtensionCreatePostImportAssetsForGroomBase
 ):
-    def test_extension(self):
-        """
-        Checks that the create post import assets for groom extension loaded properly.
-        """
-        self.run_extension_tests({
-            'default': {
-                'create_post_import_assets_for_groom': {
-                    'properties': {
-                        'binding_asset': True,
-                        'blueprint_with_groom': False
-                    },
-                    'tasks': [
-                        'pre_validations',
-                        'post_import'
-                    ],
-                    'draws': [
-                        'draw_import'
-                    ]
-                }
-            }
-        })
-
     def test_create_post_import_assets_for_groom_option(self):
         """
         Runs several test cases with the create post import assets extension for groom on the mannequin meshes.

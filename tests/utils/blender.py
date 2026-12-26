@@ -36,18 +36,6 @@ class BlenderRemoteCalls:
                         keyframe_point.co_ui[1] += offset
 
     @staticmethod
-    def has_template(template_name):
-        """
-        Checks if the user has a settings template with this name.
-        """
-        settings = importlib.import_module('send2ue.core.settings')
-        return os.path.exists(os.path.join(settings.get_template_folder(), template_name))
-
-    @staticmethod
-    def path_exists(file_path):
-        return os.path.exists(file_path)
-
-    @staticmethod
     def send2ue_setup_project():
         addon = importlib.import_module('send2ue')
         importlib.reload(addon)
@@ -56,15 +44,6 @@ class BlenderRemoteCalls:
     @staticmethod
     def get_addon_property(context_name, addon_name, property_name):
         return Blender.get_addon_property(context_name, addon_name, property_name)
-
-    @staticmethod
-    def has_addon_property(context_name, addon_name, property_name):
-        return Blender.has_addon_property(context_name, addon_name, property_name)
-
-    @staticmethod
-    def has_data_block(data_type, name):
-        data = getattr(bpy.data, data_type)
-        return bool(data.get(name))
 
     @staticmethod
     def set_addon_property(context_name, addon_name, property_name, value, data_type=None):
@@ -112,39 +91,6 @@ class BlenderRemoteCalls:
         """
         mesh_particles_names = set(bpy.data.objects.get(mesh_name).particle_systems.keys())
         return list(filter(lambda name: name in mesh_particles_names, particle_names))
-
-    @staticmethod
-    def check_property_attribute(addon, attribute_name, excluded=None):
-        """
-        Checks that the given addon property attribute is unique and not empty.
-
-        :param str addon: The name of the addon.
-        :param str attribute_name: The name of the property attribute to check.
-        :param list[str] excluded: A list of excluded property names not to check.
-        """
-        if excluded is None:
-            excluded = []
-
-        attributes = {}
-        properties = getattr(bpy.context.scene, addon)
-        for key, value in properties.bl_rna.properties.items():
-            # skip if property name is excluded. Blender 5.3 lists the built-in name property twice
-            if key in excluded or key in attributes.values():
-                continue
-
-            property_type = getattr(value, 'type')
-            if property_type != 'POINTER':
-                attribute_value = getattr(value, attribute_name)
-
-                # checks if the attribute is an empty string
-                assert attribute_value, f'"{key}" has a blank {attribute_name}!'
-
-                # checks if the attribute is unique
-                assert (attribute_value not in attributes.keys()), \
-                    f'"{key}" has the same {attribute_name} as "{attributes.get(attribute_value)}"!'
-
-                # save each unique attribute
-                attributes[attribute_value] = key
 
     @staticmethod
     def set_particles_visible(mesh_name, particle_modifier_names, visible=True):
@@ -285,22 +231,6 @@ class BlenderRemoteCalls:
             scene_object.scale = scale
 
     @staticmethod
-    def get_object_transforms(object_name, decimals=2):
-        """
-        Gets the transforms of an object.
-
-        :param str object_name: The name of the object to move.
-        :param int decimals: How many decimals to round each value to.
-        :return dict: A dictionary of location, rotation, and scale.
-        """
-        scene_object = bpy.data.objects.get(object_name)
-        return {
-            'location': [round(i, decimals) for i in scene_object.location],
-            'rotation': [round(i, decimals) for i in scene_object.rotation_euler],
-            'scale': [round(i, decimals) for i in scene_object.scale]
-        }
-
-    @staticmethod
     def stash_animation_data(object_name):
         """
         Stashes the active action on an object into its nla strips.
@@ -389,15 +319,6 @@ class BlenderRemoteCalls:
         operator(*args, **kwargs)
 
     @staticmethod
-    def enable_addon(addon_name):
-        """
-        Enable the given addon.
-
-        :param object addon_name: The addon name.
-        """
-        bpy.ops.preferences.addon_enable(module=addon_name)
-
-    @staticmethod
     def create_predefined_collections():
         """
         Runs the create predefined collections operator.
@@ -409,16 +330,6 @@ class BlenderRemoteCalls:
         # load in the file you will run tests on
         file_path = os.path.join(test_folder, 'test_files', 'blender_files', file_name)
         bpy.ops.wm.open_mainfile(filepath=file_path)
-
-    @staticmethod
-    def save_file(test_folder, file_name):
-        file_path = os.path.join(test_folder, 'test_files', 'blender_files', file_name)
-        bpy.ops.wm.save_mainfile(filepath=file_path)
-
-    @staticmethod
-    def delete_file(test_folder, file_name):
-        file_path = os.path.join(test_folder, 'test_files', 'blender_files', file_name)
-        os.remove(file_path)
 
     @staticmethod
     def open_default():
@@ -513,25 +424,6 @@ class Blender:
                 properties = getattr(properties, sub_property_name)
         except AttributeError:
             return None
-
-    @staticmethod
-    def has_addon_property(context_name, addon_name, property_name):
-        # handle addon preferences
-        if context_name == 'preferences':
-            properties = bpy.context.preferences.addons[addon_name].preferences
-        # otherwise the normal contexts
-        else:
-            context = getattr(bpy.context, context_name)
-            properties = getattr(context, addon_name)
-
-        module_path = property_name.split('.')
-        try:
-            for index, sub_property_name in enumerate(module_path, 1):
-                if index == len(module_path):
-                    return hasattr(properties, sub_property_name)
-                properties = getattr(properties, sub_property_name)
-        except AttributeError:
-            return False
 
     @staticmethod
     def create_empty(name):

@@ -12,26 +12,6 @@ class TestSend2UeExtensionExampleCubes(SkipSend2UeTests, TestSend2UeCubes, BaseS
         self.set_extension_repo(os.path.join(self.test_folder, 'test_files', 'send2ue_extensions'))
         self.blender.set_addon_property('scene', 'send2ue', 'extensions.example.use_example_extension', True)
 
-    def test_extension(self):
-        """
-        Checks that the example extension load and function properly.
-        """
-        self.run_extension_tests({
-            'external': {
-                'example': {
-                    'properties': {'hello_property': 'Hello world'},
-                    'tasks': [
-                        'post_operation',
-                        'pre_operation',
-                        'pre_validations'
-                    ],
-                    'draws': [
-                        'draw_validations'
-                    ]
-                },
-            }
-        })
-
     def test_default_send_to_unreal(self):
         """
         Sends a cube mesh with default settings.

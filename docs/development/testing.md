@@ -17,14 +17,12 @@ These test the packages, the settings, the documentation, and the connection bet
 ```shell
 python -m unittest discover --start-directory tests --pattern "test_addon_manifests.py"
 python -m unittest discover --start-directory tests --pattern "test_documentation.py"
-python -m unittest discover --start-directory tests --pattern "test_send2ue_utilities.py"
-python -m unittest discover --start-directory tests --pattern "test_unreal_api_audit.py"
 python -m unittest discover --start-directory tests/unit
 ```
 
 ## Blender
 
-These test everything in UE to Rigify, and the part of Send to Unreal that writes files.
+These test everything in UE to Rigify, and the part of Send to Unreal that doesn't need Unreal: settings, extensions, validations, and the files that are written. Put a new test here if it doesn't need Unreal, because these also run on GitHub.
 
 ```shell
 blender --background --factory-startup --python-exit-code 1 --python tests/blender/run.py -- --addon ue2rigify

@@ -21,6 +21,53 @@ validations = import_addon('send2ue.core.validations')
 Template = import_addon('send2ue.constants').Template
 
 
+# what each extension that comes with the add-on has: the default values, methods and operators
+INCLUDED_EXTENSIONS = {
+    'affixes': (
+        {
+            'auto_add_asset_name_affixes': False,
+            'auto_remove_asset_name_affixes': False,
+            'static_mesh_name_affix': 'SM_',
+            'material_name_affix': 'M_',
+            'texture_name_affix': 'T_',
+            'skeletal_mesh_name_affix': 'SK_',
+            'animation_sequence_name_affix': 'Anim_'
+        },
+        ['pre_operation', 'post_operation', 'pre_validations', 'draw_export'],
+        ['addassetaffixes', 'removeassetaffixes']
+    ),
+    'applygroommodifiers': (
+        {'apply_groom_mods': False}, ['pre_operation', 'post_operation', 'draw_export'], []
+    ),
+    'combine_assets': (
+        {'combine': 'off'},
+        ['pre_operation', 'filter_objects', 'pre_mesh_export', 'pre_groom_export', 'draw_export'],
+        []
+    ),
+    'create_post_import_assets_for_groom': (
+        {'binding_asset': True, 'blueprint_with_groom': False},
+        ['pre_validations', 'post_import', 'draw_import'],
+        []
+    ),
+    'instance_assets': (
+        {'place_in_active_level': False, 'use_mesh_instances': False},
+        ['pre_operation', 'post_operation', 'pre_mesh_export', 'post_import', 'draw_import'],
+        []
+    ),
+    'ue2rigify': ({}, ['pre_operation'], []),
+    'use_collections_as_folders': ({'use_collections_as_folders': False}, ['pre_import', 'draw_paths'], []),
+    'use_immediate_parent_name': (
+        {'use_immediate_parent_name': False},
+        ['pre_validations', 'pre_mesh_export', 'pre_import', 'draw_paths'],
+        []
+    )
+}
+
+
+def open_new_file():
+    bpy.ops.wm.read_homefile(app_template='')
+
+
 class Send2UeTestCase(BlenderTestCase):
     def setUp(self):
         super().setUp()
@@ -230,6 +277,16 @@ class TestExportMannequins(Send2UeTestCase):
                 for point in fcurve.keyframe_points:
                     self.assertEqual(point.co[0], round(point.co[0]))
 
+    def test_import_from_unreal_keeps_the_origin(self):
+        open_new_file()
+        bpy.ops.wm.import_asset(filepath=str(TEST_FILES / 'fbx_files' / 'ThirdPersonRun.FBX'))
+        for name in ['root', 'SK_Mannequin_LodGroup', *[f'SK_Mannequin_LOD{index}' for index in range(4)]]:
+            with self.subTest(name=name):
+                scene_object = bpy.data.objects[name]
+                self.assertEqual([round(value, 3) for value in scene_object.location], [0, 0, 0])
+                self.assertEqual([round(value, 3) for value in scene_object.rotation_euler], [0, 0, 0])
+                self.assertEqual([round(value, 3) for value in scene_object.scale], [1, 1, 1])
+
 
 class TestAnimationData(BlenderTestCase):
     def test_stash_keeps_other_strips(self):
@@ -277,6 +334,20 @@ class TestExtensions(Send2UeTestCase):
         for folder in folders:
             preferences.extension_folder_list.add().folder_path = str(folder)
         return bpy.ops.send2ue.reload_extensions()
+
+    def test_included_extensions(self):
+        for _ in range(2):
+            for name, (values, methods, operators) in INCLUDED_EXTENSIONS.items():
+                with self.subTest(name=name):
+                    properties = getattr(bpy.context.scene.send2ue.extensions, name)
+                    for identifier, value in values.items():
+                        self.assertEqual(properties.bl_rna.properties[identifier].default, value, identifier)
+                    for method in methods:
+                        self.assertTrue(callable(getattr(properties, method, None)), method)
+                    for operator in operators:
+                        self.assertIn(f'extensions_{name}_{operator}', dir(bpy.ops.send2ue))
+            # they are still there in the next file
+            open_new_file()
 
     def test_example_extension(self):
         extension_folder = self.folder / 'extensions'
@@ -476,9 +547,92 @@ class TestTemplates(Send2UeTestCase):
         self.assertEqual(self.properties.active_settings_template, Template.DEFAULT)
         self.assertFalse(os.path.exists(settings.get_template_path('my_template.json')))
 
+    def test_values_of_a_shared_template(self):
+        self.addCleanup(os.remove, settings.get_template_path('template_1.json'))
+        bpy.ops.send2ue.load_template(filepath=str(TEST_FILES / 'send2ue_templates' / 'template_1.json'))
+        for template, validate, lods, smoothing, normals in [
+            ('template_1.json', True, True, 'OFF', 'unreal.FBXNormalGenerationMethod.BUILT_IN'),
+            (Template.DEFAULT, False, False, 'FACE', 'unreal.FBXNormalGenerationMethod.MIKK_T_SPACE')
+        ]:
+            with self.subTest(template=template):
+                self.properties.active_settings_template = template
+                self.assertEqual(self.properties.validate_materials, validate)
+                self.assertEqual(self.properties.validate_textures, validate)
+                self.assertEqual(self.properties.import_lods, lods)
+                self.assertEqual(self.properties.blender.export_method.fbx.geometry.mesh_smooth_type, smoothing)
+                import_data = self.properties.unreal.import_method.fbx.skeletal_mesh_import_data
+                self.assertEqual(import_data.normal_generation_method, normals)
+
     def test_folder_is_not_temporary(self):
         self.assertNotIn(os.path.join('blender', 'send2ue'), settings.get_template_folder())
         self.assertNotIn(os.path.dirname(import_addon('send2ue').__file__), settings.get_template_folder())
+
+
+class TestFiles(Send2UeTestCase):
+    def test_settings_are_saved_in_the_file(self):
+        def get_values():
+            properties = bpy.context.scene.send2ue
+            return [
+                properties.validate_textures,
+                properties.export_custom_property_fcurves,
+                properties.extensions.use_collections_as_folders.use_collections_as_folders,
+                properties.extensions.combine_assets.combine
+            ]
+
+        open_new_file()
+        self.assertEqual(get_values(), [False, True, False, 'off'])
+        properties = bpy.context.scene.send2ue
+        properties.validate_textures = True
+        properties.export_custom_property_fcurves = False
+        properties.extensions.use_collections_as_folders.use_collections_as_folders = True
+        properties.extensions.combine_assets.combine = 'child_meshes'
+        path = str(self.folder / 'saved.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+
+        open_new_file()
+        self.assertEqual(get_values(), [False, True, False, 'off'])
+        bpy.ops.wm.open_mainfile(filepath=path)
+        self.assertEqual(get_values(), [True, False, True, 'child_meshes'])
+
+    def test_automatic_collections(self):
+        preferences = bpy.context.preferences.addons[f'{PREFIX}send2ue'].preferences
+        self.addCleanup(setattr, preferences, 'automatically_create_collections', True)
+        for option in [True, False]:
+            preferences.automatically_create_collections = option
+            open_new_file()
+            utilities.setup_project()
+            self.assertEqual('Export' in bpy.data.collections, option)
+
+
+class TestNames(Send2UeTestCase):
+    def test_lods(self):
+        self.properties.import_lods = True
+        for name, index, first_name, asset_name in [
+            ('Cube', 0, 'Cube', 'Cube'),
+            ('Cube_LOD3', 3, 'Cube_LOD0', 'Cube'),
+            ('Cube_LOD12', 12, 'Cube_LOD0', 'Cube'),
+            ('Cube_lod2_mesh', 2, 'Cube_lod0_mesh', 'Cube'),
+            (' Cube 1_lod2_mesh ', 2, ' Cube 1_lod0_mesh ', 'Cube_1')
+        ]:
+            with self.subTest(name=name):
+                self.assertEqual(utilities.get_lod_index(name, self.properties), index)
+                self.assertEqual(utilities.get_lod0_name(name, self.properties), first_name)
+                self.assertEqual(utilities.get_asset_name(name, self.properties), asset_name)
+        self.assertEqual(utilities.get_asset_name('Cube 1_LOD2', self.properties, lod=True), 'Cube_1_LOD2')
+        self.properties.import_lods = False
+        self.assertEqual(utilities.get_asset_name('Cube 1_LOD2', self.properties), 'Cube_1_LOD2')
+
+    def test_collisions(self):
+        self.properties.import_lods = True
+        for name, expected in [
+            ('UBX_Cube', True),
+            ('UCX_Cube_01', True),
+            ('UBX_Cube_lod2_1', True),
+            ('UBX_Cube_LOD12_1', True),
+            ('UBX_OtherCube_lod2_1', False)
+        ]:
+            with self.subTest(name=name):
+                self.assertEqual(utilities.is_collision_of('Cube', name, self.properties), expected)
 
 
 class TestValidations(Send2UeTestCase):

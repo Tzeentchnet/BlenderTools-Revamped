@@ -97,7 +97,8 @@ class TestSend2UeExtensionUseImmediateParentNameCubes(
             'send2ue',
             'extensions.use_immediate_parent_name.use_immediate_parent_name',
             True)
-        super().test_lods(self)
+        # `super()` is the class that skips the tests
+        TestSend2UeCubes.test_lods(self)
 
     def test_use_immediate_parent_name_option(self):
         """
@@ -111,28 +112,6 @@ class TestSend2UeExtensionUseImmediateParentNameCubes(
                     'armature': []
                 }
             })
-
-    def test_extension(self):
-        """
-        Checks that the use immediate parent name extension loaded properly.
-        """
-        self.run_extension_tests({
-            'default': {
-                'use_immediate_parent_name': {
-                    'properties': {
-                        'use_immediate_parent_name': False,
-                    },
-                    'tasks': [
-                        'pre_validations',
-                        'pre_mesh_export',
-                        'pre_import'
-                    ],
-                    'draws': [
-                        'draw_paths'
-                    ]
-                }
-            }
-        })
 
 
 class TestSend2UeExtensionUseImmediateParentNameMannequins(

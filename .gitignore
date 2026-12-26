@@ -23,5 +23,10 @@ scratches
 
 # written by the tests
 tests/test_files/data
+tests/test_files/unreal_projects/*/Content
+tests/test_files/unreal_projects/*/DerivedDataCache
+tests/test_files/unreal_projects/*/Intermediate
+tests/test_files/unreal_projects/*/Saved
+*.blend1
 tests/test_files/unreal_projects/**/DefaultInput.ini
 tests/test_files/blender_files/textures

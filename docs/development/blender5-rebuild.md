@@ -88,7 +88,7 @@ The forks of [poly-hammer/BlenderTools](https://github.com/poly-hammer/BlenderTo
 
 - The tests in `tests/blender` ran in all four Blender versions, from the source code and as installed extensions.
 - The FBX files of the old and the new exporter were compared for 17 scenes in each version. All were the same, except for one intended difference.
-- All 56 integration tests ran with Unreal 5.8 through `tests/run_integration.py`, in Blender 5.0, 5.2 and 5.3. Two were skipped, which the old tests already did. All others passed.
+- All 56 integration tests ran with Unreal 5.8 through `tests/run_integration.py`, in Blender 5.0, 5.2 and 5.3. Two were skipped by mistake, and all others passed. Later, 14 of the tests were moved to `tests/blender` or merged with tests there, because they don't need Unreal. The 42 that are left all run, and passed in Blender 5.3.
 - The interface was checked in a window in each version: panels, dialogs, preferences, the pie menu, undo while editing links, and a push with progress.
 - On GitHub, the Python and Blender tests also pass on Linux.
 
