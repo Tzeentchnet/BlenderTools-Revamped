@@ -46,7 +46,10 @@ class TestAddonManifests(unittest.TestCase):
                 self.assertEqual(manifest['name'], expected['name'])
                 self.assertEqual(manifest['blender_version_min'], '5.0.0')
                 self.assertEqual(manifest['website'], f'https://github.com/Tzeentchnet/BlenderTools-Revamped/tree/main/docs/{name}')
+                self.assertEqual(manifest['maintainer'], 'TzeentchNet')
                 self.assertEqual(manifest['license'], ['SPDX:MIT'])
+                # the license asks to keep the first one
+                self.assertEqual(manifest['copyright'], ['2020-2024 Epic Games, Inc.', '2026 TzeentchNet'])
                 self.assertEqual(set(manifest['tags']) & expected['tags'], expected['tags'])
                 self.assertEqual(set(manifest['permissions']), expected['permissions'])
 

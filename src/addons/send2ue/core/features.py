@@ -1,4 +1,4 @@
-# Copyright Epic Games, Inc. All Rights Reserved.
+# Copyright (c) 2026 TzeentchNet. Licensed under the MIT License.
 """
 Feature flags for parts of the Blender API that are newer than the oldest version this add-on supports.
 

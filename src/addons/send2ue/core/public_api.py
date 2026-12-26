@@ -1,4 +1,4 @@
-# Copyright Epic Games, Inc. All Rights Reserved.
+# Copyright (c) 2026 TzeentchNet. Licensed under the MIT License.
 """
 Lets extension files use `from send2ue.core.extension import ExtensionBase`.
 

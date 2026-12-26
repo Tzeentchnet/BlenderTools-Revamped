@@ -3,12 +3,13 @@ id = "send2ue"
 version = "3.0.0"
 name = "Send to Unreal"
 tagline = "Send Blender assets to Unreal Engine"
-maintainer = "Blender Tools Revamped maintainers"
+maintainer = "TzeentchNet"
 type = "add-on"
 website = "https://github.com/Tzeentchnet/BlenderTools-Revamped/tree/main/docs/send2ue"
 tags = ["Import-Export", "Pipeline"]
 blender_version_min = "5.0.0"
 license = ["SPDX:MIT"]
+copyright = ["2020-2024 Epic Games, Inc.", "2026 TzeentchNet"]
 
 # Blender only accepts up to 64 characters, and no period at the end
 [permissions]

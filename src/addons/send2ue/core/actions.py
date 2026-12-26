@@ -1,4 +1,4 @@
-# Copyright Epic Games, Inc. All Rights Reserved.
+# Copyright (c) 2026 TzeentchNet. Licensed under the MIT License.
 """
 Helpers for slotted actions.
 
